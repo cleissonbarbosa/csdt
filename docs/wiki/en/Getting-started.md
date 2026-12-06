@@ -30,8 +30,9 @@ requests nothing but its own files. The site is published by hand, so it can
 be behind `main`.
 
 Everything works the same there except Connected mode (the
-[Integrations](Integrations)), which needs the server. Files you import stay
-in the tab and are gone when you reload it.
+[Integrations](Integrations)), which needs the server. Your browser keeps
+the files you import and the sessions you save by name, for that site and
+on that device.
 
 ### With Docker
 
@@ -124,6 +125,15 @@ AEGIS_WORKSPACE=examples/corner-shop cargo run --release -p aegis-server
 - **With Docker:** `docker-compose.yml` has an `AEGIS_WORKSPACE: /workspace`
   line and a read-only volume, both commented out. Uncomment them and point
   the volume at your folder.
+- **Kept across restarts:** a server given a database keeps the last import
+  and opens on it again when it restarts, and keeps sessions saved by name.
+  It is one file, and off by default; in `docker-compose.yml` the
+  `AEGIS_DATABASE` line and its volume are commented out.
+  [Security model](Security-model#the-database) says what it keeps.
+
+```bash
+AEGIS_DATABASE=./aegis.ferrous cargo run --release -p aegis-server
+```
 
 [Your own platform](Your-own-platform) covers the other ways: a Compose
 file, a cloud inventory, or a platform drawn in the browser. The fields of

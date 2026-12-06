@@ -1242,6 +1242,18 @@ export const WorkspaceStatusSchema = z.object({
   origin: WorkspaceOriginSchema,
   /** Whether this server accepts imports. */
   importEnabled: z.boolean(),
+  /**
+   * Whether an import is kept in a database and opened again: the server's
+   * (`AEGIS_DATABASE`) when it restarts, or the one the page keeps in the
+   * browser when it is loaded again.
+   */
+  kept: z.boolean(),
+  /**
+   * Why the files kept from the last import were not opened again when the
+   * server started (or, in the browser, the page was loaded). Until another
+   * import or a reset, it runs on what it was started with.
+   */
+  restoreProblem: z.string().optional(),
   formatVersion: count,
   /** Parts taken from the workspace, such as `topologies` or `cedar/policies`. */
   replaced: z.array(z.string()),
@@ -1392,6 +1404,69 @@ export const WorkspaceBundleSchema = z.object({
   files: z.array(WorkspaceFileSchema),
 });
 export type WorkspaceBundle = z.infer<typeof WorkspaceBundleSchema>;
+
+// -- a session file, and the sessions a server keeps ------------------------
+
+/** How the model was being looked at: what a link can carry by itself. */
+export const SessionViewSchema = z.object({
+  arrangement: z.enum(['layers', 'regions', 'dependencies']).optional(),
+  view: z.enum(['scene', 'table']).optional(),
+  /** `node:<id>`, `edge:<id>` or `group:<id>`. */
+  select: z.string().max(300).optional(),
+});
+export type SessionView = z.infer<typeof SessionViewSchema>;
+
+/**
+ * A session file: a session, how the model was being looked at, and the
+ * platform's files when it is not the bundled one. The page writes it; a
+ * server with a database keeps it whole (`/saved-sessions`).
+ */
+export const SessionFileSchema = z.object({
+  format: z.literal('aegis-session'),
+  version: z.literal(1),
+  recording: RecordingSchema,
+  /** Where the cursor was. */
+  cursorMs: count.optional(),
+  view: SessionViewSchema.optional(),
+  /** The platform's files, when it is not the bundled one. */
+  workspace: WorkspaceBundleSchema.optional(),
+});
+export type SessionFile = z.infer<typeof SessionFileSchema>;
+
+/** A session saved by name. */
+export const SavedSessionSchema = z.object({
+  id: count,
+  name: z.string(),
+  /** When it was saved, by the server's clock or the page's: milliseconds since 1970, UTC. */
+  savedAtMs: count,
+  /** The size of the session file as it is kept. */
+  bytes: count,
+  /** The topology its timeline runs on. */
+  topologyId: z.string(),
+  durationMs: count,
+  /** Whether it carries its platform's files, which opening it imports. */
+  carriesPlatform: z.boolean(),
+});
+export type SavedSession = z.infer<typeof SavedSessionSchema>;
+
+/** The sessions saved, newest first. */
+export const SavedSessionsSchema = z.object({
+  /**
+   * Whether there is a database to keep sessions in: the server's
+   * (`AEGIS_DATABASE`), or the one the page keeps in the browser.
+   */
+  enabled: z.boolean(),
+  /**
+   * Why there is none where one was asked for: in the browser, the page could
+   * not open what it kept, has no place to keep it, or the site is open in
+   * another tab that keeps it. A server without `AEGIS_DATABASE` states none.
+   */
+  problem: z.string().optional(),
+  /** How many it keeps at most. */
+  limit: count,
+  sessions: z.array(SavedSessionSchema),
+});
+export type SavedSessions = z.infer<typeof SavedSessionsSchema>;
 
 export const WorkspaceResponseSchema = z.object({
   workspace: WorkspaceStatusSchema,

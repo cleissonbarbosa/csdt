@@ -39,7 +39,7 @@ flowchart LR
   end
 
   Provider <-->|"/api/v1 · JSON, contract v1.0"| API
-  Int -.opt-in, loopback.-> Local[(local cedar-agent<br/>local rinha stack)]
+  Int -.opt-in, loopback.-> Local[(local cedar-agent)]
 ```
 
 ## Repository layout
@@ -55,6 +55,7 @@ apps/
     application/     use cases; owns the single mutable timeline
     workspace.rs     reads an operator's own files from a directory at start-up
     workspace/       a Compose file and a cloud inventory, each read as a topology
+    store.rs         the optional database: the last import and sessions saved by name
     api/             Axum routes, WebSocket, rate limiting, errors
   wasm/src/          the same routes and service as a WebAssembly module
   web/src/
@@ -72,8 +73,11 @@ scripts/             screenshots, benchmarks, the version, the incident capture 
 ```
 
 Dependencies point inward: `api → application → simulation/authorization →
-domain`. The simulation and scenario modules perform no I/O at all; the only
-file access is `workspace`, once, before the server listens.
+domain`. The simulation and scenario modules perform no I/O at all. The
+server reads an operator's files in `workspace`, once, before it listens,
+and only a server given a database (`AEGIS_DATABASE`) writes anything: one
+file, through `store` alone. The engine in the browser runs the same `store`
+in memory and hands its image to the page, which keeps it.
 
 ---
 
@@ -200,8 +204,9 @@ files already in memory and touches nothing: the import route hands it what
 the interface uploaded, lays it over the sources the server started with and
 builds a new `Assets`. `SimulationService` then swaps what it runs on and the
 timeline together, under the one lock, and tells subscribers with a
-`timeline` message whose reason is `workspace`; nothing is written to disk
-and a reset swaps the start-up set back. The bundled set is itself in the
+`timeline` message whose reason is `workspace`, and a reset swaps the
+start-up set back. Nothing is written to disk unless the server has a
+database (below). The bundled set is itself in the
 workspace layout: a test exports it, loads it back and requires the same
 value and the same simulation digest.
 JSON floats are parsed exactly (`serde_json`'s `float_roundtrip`), so a
@@ -215,6 +220,24 @@ file-format version; its absence means version 1. Editor schemas in
 `schemas/v1/` are generated from the Rust deserialization types and checked
 for drift in tests. Unavailable scenarios carry their resolution failure
 through the API as `unavailableReason`, which the incident console displays.
+
+**The database.** `AEGIS_DATABASE` names a file of
+[FerrousDB](https://github.com/cleissonbarbosa/FerrousDB), an embedded SQL
+database, which `store.rs` opens once before the server listens. FerrousDB
+builds for `wasm32` as well, so the engine in the browser runs the same
+`store.rs` in memory, on the image of the file the page kept (see
+[the engine in the browser](#the-engine-in-the-browser)). It keeps inputs, never
+outcomes: the files of the last import, and sessions saved by name, each the
+`aegis-session` file the page downloads. An import is written before it is
+applied and forgotten by a reset. At start-up the kept files go through
+`workspace::build_import`, the import route's own code, and what that
+refuses is not applied: the server starts on what it was given and says why
+in `WorkspaceStatus.restoreProblem`. A saved session is checked as a loaded
+one is and reaches the timeline only when it is opened, through the same
+`POST /demo/session/load`. Three tables, laid out when the file is new, and
+a layout number the server checks; every later statement runs on a
+connection that may not change the layout or touch more than one row.
+[SECURITY.md](SECURITY.md) has the bounds.
 
 ### Determinism and time travel
 
@@ -350,6 +373,8 @@ are mirrored in `packages/contracts`.
 | `POST /demo/workspace/check` · `/import` · `/reset`    | check (with the part each file is read as), replace or restore those files |
 | `POST /demo/workspace/preview`                         | uploaded files' platform at rest                                           |
 | `POST /demo/workspace/diff`                            | what Cedar would decide differently                                        |
+| `GET /saved-sessions` · `/saved-sessions/{id}`         | the sessions a server with a database keeps, and one of them               |
+| `POST /demo/saved-sessions/save` · `/delete`           | keep a session by name, or delete one                                      |
 | `WS /stream`                                           | telemetry and events                                                       |
 
 A check also surveys each [cloud inventory](INVENTORY.md) among the files it
@@ -380,19 +405,20 @@ engine is not a second implementation: `apps/wasm` is a thin crate around the
 server library, compiled for `wasm32-unknown-unknown`, and what it serves is
 the route table above, the same `SimulationService` and the same Cedar
 engine. Only what needs an operating system is left out of that build: the
-socket, the scheduler task, rate limiting, the HTTP client and the two live
-adapters.
+socket, the scheduler task, rate limiting, the HTTP client and the live
+adapter.
 
 |                 | Server                                   | In the browser                                        |
 | --------------- | ---------------------------------------- | ----------------------------------------------------- |
 | A request       | HTTP to `/api/v1`                        | a function call into the module, same path and body   |
 | The stream      | WebSocket                                | what each call hands back, delivered as socket events |
 | Time            | a 50 ms task and the operating system    | the worker's timer; the clock is an argument          |
-| Simulation      | one, shared by every viewer              | one per tab, gone on reload                           |
+| Simulation      | one, shared by every viewer              | one per tab, started again on reload                  |
 | Providers       | simulation and live adapters on loopback | built-in simulation                                   |
 | Cedar           | embedded, or a connected `cedar-agent`   | embedded                                              |
 | Evaluation time | measured                                 | not measured, and shown as such                       |
-| Workspace       | start-up directory, or import            | import, held in the tab                               |
+| Workspace       | start-up directory, or import            | import, kept by the database                          |
+| Database        | optional (`AEGIS_DATABASE`)              | FerrousDB in the module, its image in IndexedDB       |
 
 **The boundary.** The module imports nothing from its host, so it can do
 nothing but compute. The page writes text into a buffer the module owns,
@@ -402,6 +428,22 @@ and the stream messages the request produced. Nothing is parsed or re-encoded
 in between, because JSON as the server writes it holds no line break. The
 router is invoked directly and polled once; no handler behind it has anything
 to wait for. There is no `unsafe` block and no binding generator.
+
+**The database.** FerrousDB is compiled into the module with the rest of
+the server library; the engine holds the database in memory and never
+touches the browser's storage. When the worker starts it reads the image the
+browser kept (IndexedDB, under a name made of the site's path) and hands it
+over with `aegis_boot`, empty for a new database; after a request that
+changed the database it takes the image back with `aegis_take_image` and
+writes it before the request is answered. The image is the one thing that
+crosses the boundary as bytes rather than lines. One tab keeps it at a time,
+by a Web Lock held for as long as the tab is open: a second tab starts with
+nothing kept and the reason, which the session dialog shows. An image that
+cannot be opened is never replaced, and a write the browser refuses stops the
+tab from keeping more; both are said, not hidden. The `ferrous_wasm` crate,
+FerrousDB's own browser binding, is not used: it would add exports of its
+own to the module, and its API takes SQL text without parameters, where
+`store.rs` binds every value.
 
 **Time.** The engine never reads a clock (that is what makes it
 deterministic), and the little that does (uptime, how often snapshots are

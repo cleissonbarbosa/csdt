@@ -15,8 +15,6 @@ pub mod cedar_agent;
 pub mod cedar_agent;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod guard;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod rinha;
 pub mod settings;
 
 use std::sync::Arc;
@@ -29,9 +27,7 @@ use crate::authorization::PolicyDocument;
 use crate::domain::{DataSource, IntegrationKind, IntegrationState, IntegrationStatus};
 
 pub use cedar_agent::CedarAgentProvider;
-#[cfg(not(target_arch = "wasm32"))]
-pub use rinha::RinhaProbeProvider;
-pub use settings::{CedarAgentConfig, IntegrationConfig, RinhaConfig};
+pub use settings::{CedarAgentConfig, IntegrationConfig};
 
 /// Timeout applied to every outbound integration request.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
@@ -172,21 +168,12 @@ impl ProviderRegistry {
     ) -> Result<Self, reqwest::Error> {
         let client = http_client()?;
         let cedar_agent = Arc::new(
-            CedarAgentProvider::new(
-                config.cedar_agent.clone(),
-                &config.allowed_hosts,
-                client.clone(),
-            )
-            .with_store(policies, entities),
+            CedarAgentProvider::new(config.cedar_agent.clone(), &config.allowed_hosts, client)
+                .with_store(policies, entities),
         );
         let providers: Vec<Arc<dyn TelemetryProvider>> = vec![
             Arc::new(DemoSimulationProvider),
             Arc::clone(&cedar_agent) as Arc<dyn TelemetryProvider>,
-            Arc::new(RinhaProbeProvider::new(
-                config.rinha.clone(),
-                &config.allowed_hosts,
-                client,
-            )),
         ];
         Ok(Self {
             providers,

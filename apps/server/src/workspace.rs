@@ -42,7 +42,7 @@ use crate::application::{BootstrapError, Loaded, Sources, MAX_ITEMS};
 use crate::authorization::{
     policy_documents_from_cedar, AuthzCatalog, PolicyDocument, BUNDLED_FILES,
 };
-use crate::domain::{TopologySpec, WorkspaceOrigin};
+use crate::domain::{TopologySpec, WorkspaceOrigin, WorkspaceProblem};
 use crate::incidents::recordings::{self, Recording};
 use crate::incidents::{catalog, ScenarioDef};
 use crate::simulation::topologies;
@@ -652,6 +652,22 @@ pub fn from_files(files: Vec<SourceFile>, base: Sources) -> Result<Workspace, Wo
         ));
     }
     overlay(parts, base)
+}
+
+/// Builds files of an import over `base`, the way the import route does and
+/// the way start-up opens the import a database kept: one reading, so a file
+/// is accepted or refused the same whichever way it came. Nothing is applied.
+pub fn build_import(files: Vec<SourceFile>, base: Sources) -> Result<Loaded, WorkspaceProblem> {
+    let read = from_files(files, base).map_err(|error| WorkspaceProblem {
+        // A problem with the import as a whole is in no one file.
+        path: (error.path != Path::new("import")).then(|| error.path.display().to_string()),
+        message: error.message,
+    })?;
+    read.build(WorkspaceOrigin::Imported)
+        .map_err(|error| WorkspaceProblem {
+            path: None,
+            message: error.to_string(),
+        })
 }
 
 /// Where one file of an import is read: the part of a workspace it goes to.

@@ -8,11 +8,12 @@
 //! What a recording may not carry is left out and counted: a decision has
 //! to come from Cedar, never from a file that says so.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::domain::{WorkspaceOrigin, SCHEMA_VERSION};
 use crate::incidents::recordings::{RecordedCommand, Recording, MAX_SESSION_COMMANDS};
 use crate::simulation::{Command, Timeline, TICK_MS};
+use crate::workspace::{Bundle, FORMAT_VERSION, MAX_IMPORT_FILES};
 
 /// Commands of the timeline that a session does not carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -83,5 +84,104 @@ pub fn export(timeline: &Timeline, workspace_origin: WorkspaceOrigin) -> Session
         reproducible: note.is_none(),
         note,
         workspace_origin,
+    }
+}
+
+/// The version of the session file format this server reads.
+pub const SESSION_FILE_VERSION: u32 = 1;
+/// Longest selection a session file may name (`node:<id>`, `edge:<id>` or
+/// `group:<id>`).
+pub const MAX_SELECT_CHARS: usize = 300;
+
+/// What a session file says it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionFormat {
+    #[serde(rename = "aegis-session")]
+    AegisSession,
+}
+
+/// The arrangement the model was seen in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Arrangement {
+    Layers,
+    Regions,
+    Dependencies,
+}
+
+/// Whether the platform was seen as the model or as the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewMode {
+    Scene,
+    Table,
+}
+
+/// How the model was being looked at. The page reads it back; the server
+/// only holds it to its bounds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<Arrangement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ViewMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select: Option<String>,
+}
+
+/// A session file, as the page writes it (`apps/web/src/app/session.ts`):
+/// a session, how the model was being looked at, and the files of its
+/// platform when it was imported. Nothing in it states an outcome; opening
+/// it imports the files and simulates the timeline again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionFile {
+    pub format: SessionFormat,
+    pub version: u32,
+    pub recording: Recording,
+    /// Where the cursor was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<SessionView>,
+    /// The platform's files, when it is not the bundled one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<Bundle>,
+}
+
+impl SessionFile {
+    /// Checks what can be checked without a platform: the version, the
+    /// recording as a session is held to it, and the bounds of the rest. The
+    /// files it carries are checked as an import checks them, by the caller.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.version != SESSION_FILE_VERSION {
+            return Err(format!(
+                "a session file of version {} cannot be read; this server reads version {SESSION_FILE_VERSION}",
+                self.version
+            ));
+        }
+        self.recording.validate_session()?;
+        if let Some(select) = self.view.as_ref().and_then(|view| view.select.as_ref()) {
+            if select.chars().count() > MAX_SELECT_CHARS {
+                return Err(format!(
+                    "a selection is at most {MAX_SELECT_CHARS} characters"
+                ));
+            }
+        }
+        if let Some(bundle) = &self.workspace {
+            if bundle.format_version != FORMAT_VERSION {
+                return Err(format!(
+                    "its files are in workspace format {}; this server reads format {FORMAT_VERSION}",
+                    bundle.format_version
+                ));
+            }
+            if bundle.files.is_empty() || bundle.files.len() > MAX_IMPORT_FILES {
+                return Err(format!(
+                    "a session carries between 1 and {MAX_IMPORT_FILES} files of its platform"
+                ));
+            }
+        }
+        Ok(())
     }
 }

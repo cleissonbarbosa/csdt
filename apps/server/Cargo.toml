@@ -40,6 +40,13 @@ thiserror = "2"
 yaml-rust2 = { version = "0.13", default-features = false }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
+# The database (`store.rs`): the files of the last import and the sessions
+# saved by name. On the server it is a file (`AEGIS_DATABASE`); in the
+# browser the same engine runs in the module, built for wasm32, on the image
+# the page keeps. A pre-release whose file format can still change, so the
+# version is exact; raising it is a decision, made with `store::LAYOUT` in
+# view, and one that the images kept in visitors' browsers live with too.
+ferrous_db = "=0.1.0-rc.5"
 
 # The library also builds for the browser (`apps/wasm`): there it keeps the
 # router, the service and Cedar, and leaves out everything that needs a

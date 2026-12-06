@@ -376,6 +376,9 @@ impl Loaded {
         WorkspaceStatus {
             origin: self.origin,
             import_enabled,
+            // Said by the API, which knows whether there is a database.
+            kept: false,
+            restore_problem: None,
             format_version: crate::workspace::FORMAT_VERSION,
             replaced: self.replaced.clone(),
             ignored: self.ignored.clone(),

@@ -26,7 +26,7 @@ authorization → domain`. [Architecture](Architecture) explains each part.
 
 | Tool   | Version                                                                        | Where it is stated                  |
 | ------ | ------------------------------------------------------------------------------ | ----------------------------------- |
-| Rust   | stable, with `rustfmt` and `clippy`; the minimum supported version is 1.85     | `rust-toolchain.toml`, `Cargo.toml` |
+| Rust   | stable, with `rustfmt` and `clippy`; the minimum supported version is 1.89     | `rust-toolchain.toml`, `Cargo.toml` |
 | Node   | 24; `engines` requires at least 22.12                                          | `.nvmrc`, `package.json`            |
 | pnpm   | 12.18.0                                                                        | `packageManager` in `package.json`  |
 | wasm32 | the `wasm32-unknown-unknown` target, for the static site only                  | `scripts/build-engine.sh`           |

@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "limit": 100,
+  "sessions": [
+    {
+      "id": 1,
+      "name": "Front desk, at rest",
+      "savedAtMs": 0,
+      "bytes": 214,
+      "topologyId": "front-desk",
+      "durationMs": 200,
+      "carriesPlatform": false
+    }
+  ]
+}

@@ -35,6 +35,8 @@ export const queryKeys = {
   explanation: (request: unknown) => ['authorization', 'asked', 'explanation', request] as const,
   matrix: (question: unknown) => ['authorization', 'asked', 'matrix', question] as const,
   workspace: ['workspace'] as const,
+  /** The sessions a server with a database keeps by name. */
+  savedSessions: ['saved-sessions'] as const,
 };
 
 /**

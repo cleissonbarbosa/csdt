@@ -214,10 +214,10 @@ impl Timeline {
         }
         self.head_tick = self.state.tick;
         self.events.extend(events.iter().cloned());
-        if self.state.tick % METRIC_INTERVAL == 0 {
+        if self.state.tick.is_multiple_of(METRIC_INTERVAL) {
             self.metrics.push_back(self.sample());
         }
-        if self.state.tick % CHECKPOINT_INTERVAL == 0 {
+        if self.state.tick.is_multiple_of(CHECKPOINT_INTERVAL) {
             self.checkpoints.push_back(Checkpoint {
                 tick: self.state.tick,
                 state: self.state.clone(),

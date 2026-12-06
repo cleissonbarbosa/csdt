@@ -146,6 +146,18 @@ export default {
   'the engine module answered {status}': 'o módulo do motor retornou o código {status}',
   'The simulation engine could not be loaded: {reason}':
     'O motor de simulação não pôde ser carregado: {reason}',
+  'The database kept in this browser is larger than this engine opens.':
+    'O banco de dados guardado neste navegador é maior do que este motor consegue abrir.',
+  'This browser gives the page no storage (IndexedDB), so nothing is kept.':
+    'Este navegador não oferece armazenamento à página (IndexedDB), então nada é guardado.',
+  'This site is open in another tab, which keeps the saved sessions and the last import. Close it and reload this page to keep them here.':
+    'Este site está aberto em outra aba, que guarda as sessões salvas e a última importação. Feche-a e recarregue esta página para guardá-las aqui.',
+  'This browser did not open its storage (IndexedDB), so nothing is kept: {reason}':
+    'Este navegador não abriu o armazenamento (IndexedDB), então nada é guardado: {reason}',
+  'This browser did not keep the last change ({reason}), so nothing more is kept in this tab. Reload the page to see what it kept.':
+    'Este navegador não guardou a última alteração ({reason}), então nada mais é guardado nesta aba. Recarregue a página para ver o que ficou guardado.',
+  'what is kept under the database is not an image':
+    'o que está guardado como banco de dados não é uma imagem dele',
   'The AEGIS server did not answer in time.': 'O servidor do AEGIS não respondeu a tempo.',
   'The AEGIS server is unreachable.': 'Não foi possível conectar ao servidor do AEGIS.',
   'The server sent a non-JSON response.': 'O servidor respondeu em um formato diferente de JSON.',
@@ -182,8 +194,8 @@ export default {
     'Os arquivos iniciais da página voltaram a ser usados.',
   'Back to the files the server started with.':
     'Os arquivos iniciais do servidor voltaram a ser usados.',
-  'This page runs the simulation in the browser. The live adapters (a local cedar-agent, a load-test target) need the AEGIS server.':
-    'A simulação roda no navegador. As integrações com um cedar-agent local ou um alvo de teste de carga dependem do servidor do AEGIS.',
+  'This page runs the simulation in the browser. The live adapter, a local cedar-agent, needs the AEGIS server.':
+    'A simulação roda no navegador. A integração com um cedar-agent local depende do servidor do AEGIS.',
   'Live adapters only accept loopback targets (or hosts explicitly allow-listed on the server), use short timeouts and never follow redirects.':
     'As integrações só aceitam endereços de loopback ou hosts autorizados no servidor. As requisições têm um tempo limite curto e não seguem redirecionamentos.',
   'Evaluating with a local cedar-agent needs the AEGIS server. This page has the embedded engine only.':

@@ -45,7 +45,7 @@ flowchart LR
   end
 
   Provider <-->|"/api/v1 · JSON, contract v1.0"| API
-  Int -.opt-in, loopback.-> Local[(local cedar-agent<br/>local rinha stack)]
+  Int -.opt-in, loopback.-> Local[(local cedar-agent)]
 ```
 
 ## The server
@@ -168,8 +168,8 @@ compiled for `wasm32-unknown-unknown`. It serves `api::offline_router`: the
 same route table, the same `SimulationService` and the same Cedar engine. It
 decides nothing about the simulation or about a response; it carries text
 across the boundary. Only what needs an operating system is left out: the
-socket, the scheduler task, rate limiting, the HTTP client and the two live
-adapters.
+socket, the scheduler task, rate limiting, the HTTP client and the live
+adapter.
 
 In that build `std::time::Instant::now()` compiles and then panics in the
 tab, so shared code takes time from `crate::clock::Instant` and keeps
@@ -209,10 +209,11 @@ anything that needs the operating system behind
 | A request       | HTTP to `/api/v1`                      | A function call into the module, same path and body   |
 | The stream      | WebSocket                              | What each call hands back, delivered as socket events |
 | Time            | A 50 ms task and the operating system  | The worker's timer; the clock is an argument          |
-| Simulation      | One, shared by every viewer            | One per tab, gone on reload                           |
+| Simulation      | One, shared by every viewer            | One per tab, started again on reload                  |
 | Cedar           | Embedded, or a connected `cedar-agent` | Embedded                                              |
 | Evaluation time | Measured                               | Not measured, and shown as such                       |
-| Workspace       | Start-up directory, or import          | Import, held in the tab                               |
+| Workspace       | Start-up directory, or import          | Import, kept by the database                          |
+| Database        | Optional (`AEGIS_DATABASE`), a file    | FerrousDB in the module, its image kept in IndexedDB  |
 
 ## The contract
 

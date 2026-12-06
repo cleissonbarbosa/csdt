@@ -12,8 +12,9 @@ pub enum WorkspaceOrigin {
     Bundled,
     /// A workspace the server was started with.
     Startup,
-    /// Files imported through the API since the server started. They are
-    /// held in memory and are gone when it restarts.
+    /// Files imported through the API. Without a database they are held in
+    /// memory and are gone when the server restarts; with one
+    /// (`AEGIS_DATABASE`) they are kept and opened again.
     Imported,
 }
 
@@ -33,6 +34,15 @@ pub struct WorkspaceStatus {
     pub origin: WorkspaceOrigin,
     /// Whether this server accepts imports.
     pub import_enabled: bool,
+    /// Whether an import is kept in a database and opened again: the
+    /// server's (`AEGIS_DATABASE`) when it restarts, or the one the page
+    /// keeps in the browser when it is loaded again.
+    pub kept: bool,
+    /// Why the files kept from the last import were not opened again when
+    /// the server started (or, in the browser, the page was loaded). Until
+    /// another import or a reset, it runs on what it was started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore_problem: Option<String>,
     /// Version of the workspace file formats this server reads.
     pub format_version: u32,
     /// Parts taken from the workspace, such as `topologies` or

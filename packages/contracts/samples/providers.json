@@ -33,22 +33,5 @@
     ],
     "metrics": [],
     "lastError": null
-  },
-  {
-    "id": "rinha-backend",
-    "name": "Rinha de Backend 2026",
-    "kind": "live-adapter",
-    "state": "not-configured",
-    "dataSource": "live",
-    "description": "Read-only readiness probe of a local fraud-scoring stack (load balancer in front of two API instances). Reports only what AEGIS itself measures.",
-    "repository": "https://github.com/cleissonbarbosa/rinha-backend-2026",
-    "verifiedInterface": "GET /ready → {\"ready\": true}",
-    "endpoint": null,
-    "capabilities": [
-      "availability",
-      "probe latency"
-    ],
-    "metrics": [],
-    "lastError": null
   }
 ]

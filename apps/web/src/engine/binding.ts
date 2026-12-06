@@ -3,12 +3,25 @@ import { t } from '@/i18n';
 /**
  * The boundary of the in-browser engine (`apps/wasm`), from the JavaScript
  * side. The module imports nothing; text goes in through a buffer it owns and
- * comes out of another, as lines. This file knows that layout and nothing
- * about workers or the DOM, so the same code drives the module in a test.
+ * comes out of another, as lines. The one thing that crosses as bytes is the
+ * image of its database, which the page keeps (`keeping.ts`). This file
+ * knows that layout and nothing about workers, storage or the DOM, so the
+ * same code drives the module in a test.
  */
 
 /** Version of the boundary this file was written for. */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
+
+/**
+ * What the engine keeps things in, when it starts: nothing, the image of
+ * the database the page kept (empty for a new one), or nothing for a reason
+ * the engine repeats when asked for what it keeps.
+ */
+export type Keeping =
+  { kind: 'nothing' } | { kind: 'image'; image: Uint8Array } | { kind: 'refused'; reason: string };
+
+/** `keeping` of `aegis_boot`, as `apps/wasm` numbers them. */
+const KEEP = { nothing: 0, image: 1, refused: 2 } as const;
 
 /** What the module exports. */
 export interface EngineExports {
@@ -17,7 +30,10 @@ export interface EngineExports {
   aegis_period_ms(): number;
   aegis_input(length: number): number;
   aegis_output(): number;
-  aegis_boot(seed: number, nowMs: number): number;
+  aegis_image(length: number): number;
+  aegis_boot(seed: number, nowMs: number, keeping: number, length: number): number;
+  aegis_take_image(nowMs: number): number;
+  aegis_lose_database(length: number, nowMs: number): number;
   aegis_request(length: number, nowMs: number): number;
   aegis_advance(elapsedMs: number, nowMs: number): number;
   aegis_open(nowMs: number): number;
@@ -31,7 +47,10 @@ const FUNCTIONS = [
   'aegis_period_ms',
   'aegis_input',
   'aegis_output',
+  'aegis_image',
   'aegis_boot',
+  'aegis_take_image',
+  'aegis_lose_database',
   'aegis_request',
   'aegis_advance',
   'aegis_open',
@@ -98,19 +117,23 @@ export class Engine {
     return this.stopped;
   }
 
-  /**
-   * Runs one call into the module. A trap is a panic on the other side: what
-   * it said is read back and the engine is not called again.
-   */
+  /** Runs one call into the module and reads its output as text. */
   private call(run: (exports: EngineExports) => number): string {
+    return this.decoder.decode(this.callBytes(run));
+  }
+
+  /**
+   * Runs one call into the module and returns a view of its output, valid
+   * until the next call. A trap is a panic on the other side: what it said
+   * is read back and the engine is not called again.
+   */
+  private callBytes(run: (exports: EngineExports) => number): Uint8Array {
     if (this.stopped) throw this.stopped;
     const { exports } = this;
     try {
       const length = run(exports);
       // The memory may have grown during the call: look at it afresh.
-      return this.decoder.decode(
-        new Uint8Array(exports.memory.buffer, exports.aegis_output(), length),
-      );
+      return new Uint8Array(exports.memory.buffer, exports.aegis_output(), length);
     } catch (cause) {
       let said = '';
       try {
@@ -139,9 +162,32 @@ export class Engine {
     return bytes.length;
   }
 
-  /** Starts the simulation. `nowMs` is the caller's clock, here and below. */
-  boot(seed: number, nowMs: number): void {
-    const said = this.call((exports) => exports.aegis_boot(seed, nowMs));
+  /**
+   * Starts the simulation, with what it keeps things in. `nowMs` is the
+   * caller's clock, here and below: milliseconds since the start of 1970,
+   * which also dates what the database keeps.
+   */
+  boot(seed: number, nowMs: number, keeping: Keeping = { kind: 'nothing' }): void {
+    const said = this.call((exports) => {
+      if (keeping.kind === 'image') {
+        const { image } = keeping;
+        const at = exports.aegis_image(image.length);
+        if (at === 0) {
+          const length = this.write(
+            exports,
+            t('The database kept in this browser is larger than this engine opens.'),
+          );
+          return exports.aegis_boot(seed, nowMs, KEEP.refused, Math.max(length, 0));
+        }
+        new Uint8Array(exports.memory.buffer, at, image.length).set(image);
+        return exports.aegis_boot(seed, nowMs, KEEP.image, image.length);
+      }
+      if (keeping.kind === 'refused') {
+        const length = this.write(exports, keeping.reason);
+        return exports.aegis_boot(seed, nowMs, KEEP.refused, Math.max(length, 0));
+      }
+      return exports.aegis_boot(seed, nowMs, KEEP.nothing, 0);
+    });
     if (said !== 'ok') {
       this.stopped = new EngineError(
         t('The simulation engine could not start: {reason}', { reason: said }),
@@ -189,6 +235,23 @@ export class Engine {
   /** Opens the stream: the greeting and a snapshot. */
   open(nowMs: number): string[] {
     return split(this.call((exports) => exports.aegis_open(nowMs)));
+  }
+
+  /**
+   * The image of the database, when a change was committed since it was
+   * last taken: a copy, to keep in place of the one the page holds.
+   */
+  takeImage(nowMs: number): Uint8Array | null {
+    const image = this.callBytes((exports) => exports.aegis_take_image(nowMs));
+    return image.length === 0 ? null : image.slice();
+  }
+
+  /** The page could not keep the last image: from now on nothing is kept. */
+  loseDatabase(reason: string, nowMs: number): void {
+    this.call((exports) => {
+      const length = this.write(exports, reason);
+      return length < 0 ? 0 : exports.aegis_lose_database(length, nowMs);
+    });
   }
 
   /** Hands over a subscriber's own message (`ping`, `resync`). */

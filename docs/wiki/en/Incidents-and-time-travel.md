@@ -298,16 +298,30 @@ holds first, and changes nothing until you press **Open this session**.
 Then the engine simulates it again: no figure travels with a session.
 Opening one replaces the timeline in use.
 
+A server given a database (`AEGIS_DATABASE`) also keeps sessions by name.
+**Save on this server** keeps the session on screen under the name you
+give it, and **Saved on this server**, under **Open a session**, lists
+them: **Look at it** shows one as a file is shown, and the bin deletes it
+once you confirm. Anyone who reaches the server can open and delete them.
+Without a database, none of this is on show.
+
+The static site keeps them in your browser instead, with the same code:
+**Save in this browser** and **Saved in this browser**. They stay on that
+device, for that site, until you delete them or clear the site's data. Only
+one tab of the site keeps them at a time; a second tab says so in the
+session dialog.
+
 ## Routes behind this page
 
-| Route                                                    | What it does                                                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `POST /api/v1/demo/scenarios/start` · `/reset`           | Starts a scenario, or resets the simulation                                                |
-| `POST /api/v1/demo/playback/control`                     | `play`, `pause`, `step`, `seek`, `setSpeed`, `replay`, and `live` for the simulation's now |
-| `POST /api/v1/demo/faults/inject` · `/clear`             | Places or lifts a fault                                                                    |
-| `GET /api/v1/incidents/{id}/report`                      | One incident read back from its record                                                     |
-| `POST /api/v1/demo/experiments/compare` · `/trial`       | An intervention compared, a fault tried                                                    |
-| `GET /api/v1/session` · `POST /api/v1/demo/session/load` | The timeline as what reproduces it                                                         |
+| Route                                                                  | What it does                                                                               |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /api/v1/demo/scenarios/start` · `/reset`                         | Starts a scenario, or resets the simulation                                                |
+| `POST /api/v1/demo/playback/control`                                   | `play`, `pause`, `step`, `seek`, `setSpeed`, `replay`, and `live` for the simulation's now |
+| `POST /api/v1/demo/faults/inject` · `/clear`                           | Places or lifts a fault                                                                    |
+| `GET /api/v1/incidents/{id}/report`                                    | One incident read back from its record                                                     |
+| `POST /api/v1/demo/experiments/compare` · `/trial`                     | An intervention compared, a fault tried                                                    |
+| `GET /api/v1/session` · `POST /api/v1/demo/session/load`               | The timeline as what reproduces it                                                         |
+| `GET /api/v1/saved-sessions` · `POST /api/v1/demo/saved-sessions/save` | Sessions kept by name, on a server with a database                                         |
 
 [HTTP API and stream](HTTP-API-and-stream) has every route.
 

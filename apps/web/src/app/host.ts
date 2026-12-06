@@ -29,7 +29,7 @@ export const HOST = IN_BROWSER
       ),
       backToStart: t('Back to the files this page opened with.'),
       adapters: t(
-        'This page runs the simulation in the browser. The live adapters (a local cedar-agent, a load-test target) need the AEGIS server.',
+        'This page runs the simulation in the browser. The live adapter, a local cedar-agent, needs the AEGIS server.',
       ),
       agent: t(
         'Evaluating with a local cedar-agent needs the AEGIS server. This page has the embedded engine only.',
@@ -50,6 +50,47 @@ export const HOST = IN_BROWSER
         'Live adapters only accept loopback targets (or hosts explicitly allow-listed on the server), use short timeouts and never follow redirects.',
       ),
       agent: t('Connect a local cedar-agent under Integrations to evaluate with it instead.'),
+    };
+
+/**
+ * Where saved sessions and the last import are kept, in the words of the
+ * host: the server's database (`AEGIS_DATABASE`), or the one the page keeps
+ * in this browser (`engine/keeping.ts`).
+ */
+export const KEPT = IN_BROWSER
+  ? {
+      save: t('Save in this browser'),
+      saved: t('Saved in this browser'),
+      nameLabel: t('Name of the session to save in this browser'),
+      notice: (name: string) => t('Session saved in this browser as “{name}”.', { name }),
+      failed: t('The session could not be saved in this browser.'),
+      where: t(
+        'Kept in this browser, for this site and on this device only. Clearing the site’s data deletes it.',
+      ),
+      importKept: t(
+        'Files imported into this page. This browser keeps them and opens on them again when the page is loaded.',
+      ),
+      notRestored: (reason: string) =>
+        t(
+          'The files kept from the last import were not opened again when this page was loaded: {reason}',
+          { reason },
+        ),
+    }
+  : {
+      save: t('Save on this server'),
+      saved: t('Saved on this server'),
+      nameLabel: t('Name of the session to save on this server'),
+      notice: (name: string) => t('Session saved on this server as “{name}”.', { name }),
+      failed: t('The session could not be saved on this server.'),
+      where: t('Kept in this server’s database, where anyone who reaches the server can open it.'),
+      importKept: t(
+        'Files imported through the interface. This server keeps them in its database and opens on them again when it restarts.',
+      ),
+      notRestored: (reason: string) =>
+        t(
+          'The files kept from the last import were not opened again when the server started: {reason}',
+          { reason },
+        ),
     };
 
 /**

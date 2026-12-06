@@ -44,7 +44,7 @@ first tour.
 | Look up a field of a topology, scenario, recording or policy file                | [Workspace files](Workspace-files)                     |
 | Bring in the services an AWS, Google Cloud or Oracle Cloud account lists         | [Cloud inventories](Cloud-inventories)                 |
 | Look at a real incident in the same model                                        | [Incident captures](Incident-captures)                 |
-| Connect a local cedar-agent or rinha-backend instance                            | [Integrations](Integrations)                           |
+| Connect a local cedar-agent instance                                             | [Integrations](Integrations)                           |
 
 ## How it is built
 

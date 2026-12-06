@@ -2,9 +2,8 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::time::Duration;
 
-use crate::integrations::{CedarAgentConfig, IntegrationConfig, RinhaConfig};
+use crate::integrations::{CedarAgentConfig, IntegrationConfig};
 
 const DEFAULT_BIND: &str = "127.0.0.1:8787";
 const DEFAULT_ORIGINS: &str =
@@ -21,8 +20,6 @@ pub enum ConfigError {
     Origin(String),
     #[error("{name} `{value}` is not a boolean (use true or false, on or off)")]
     Bool { name: &'static str, value: String },
-    #[error("AEGIS_RINHA_PROBE_SECONDS `{0}` is not a positive number of seconds")]
-    ProbeInterval(String),
 }
 
 #[derive(Debug, Clone)]
@@ -37,6 +34,10 @@ pub struct Config {
     /// Whether topologies, scenarios and policies can be replaced through
     /// the API while the server runs. On unless `AEGIS_IMPORT` says off.
     pub import_enabled: bool,
+    /// The file of the server's database (`store.rs`): the last import and
+    /// the sessions saved by name, kept across restarts. Unset means the
+    /// server keeps nothing and writes no file.
+    pub database: Option<PathBuf>,
     pub integrations: IntegrationConfig,
 }
 
@@ -120,21 +121,6 @@ impl Config {
             }),
             None => None,
         };
-        let rinha = match get("AEGIS_RINHA_URL") {
-            Some(base_url) => {
-                let mut config = RinhaConfig::new(base_url);
-                if let Some(raw) = get("AEGIS_RINHA_PROBE_SECONDS") {
-                    let seconds: f64 = raw
-                        .parse()
-                        .ok()
-                        .filter(|s: &f64| s.is_finite() && *s > 0.0)
-                        .ok_or(ConfigError::ProbeInterval(raw))?;
-                    config.probe_interval = Duration::from_secs_f64(seconds.min(3600.0));
-                }
-                Some(config)
-            }
-            None => None,
-        };
 
         Ok(Self {
             bind,
@@ -143,9 +129,9 @@ impl Config {
             log_filter: get("AEGIS_LOG").unwrap_or_else(|| "info".to_string()),
             workspace: get("AEGIS_WORKSPACE").map(PathBuf::from),
             import_enabled: boolean_or("AEGIS_IMPORT", true)?,
+            database: get("AEGIS_DATABASE").map(PathBuf::from),
             integrations: IntegrationConfig {
                 cedar_agent,
-                rinha,
                 allowed_hosts: list(lookup("AEGIS_INTEGRATION_ALLOWED_HOSTS")),
             },
         })
@@ -178,8 +164,8 @@ mod tests {
             .allowed_origins
             .contains(&"http://localhost:5173".to_string()));
         assert!(config.integrations.cedar_agent.is_none());
-        assert!(config.integrations.rinha.is_none());
         assert!(config.workspace.is_none(), "no file is read by default");
+        assert!(config.database.is_none(), "no file is written by default");
         assert!(config.import_enabled, "importing is on unless switched off");
     }
 
@@ -204,11 +190,13 @@ mod tests {
             ("AEGIS_CEDAR_AGENT_URL", "   "),
             ("AEGIS_SEED", ""),
             ("AEGIS_WORKSPACE", " "),
+            ("AEGIS_DATABASE", "  "),
         ])
         .unwrap();
         assert!(config.integrations.cedar_agent.is_none());
         assert_eq!(config.seed, 42);
         assert!(config.workspace.is_none());
+        assert!(config.database.is_none());
     }
 
     #[test]
@@ -217,8 +205,7 @@ mod tests {
             ("AEGIS_CEDAR_AGENT_URL", "http://127.0.0.1:8180"),
             ("AEGIS_CEDAR_AGENT_TOKEN", "s3cret"),
             ("AEGIS_CEDAR_AGENT_SYNC", "true"),
-            ("AEGIS_RINHA_URL", "http://127.0.0.1:9999"),
-            ("AEGIS_INTEGRATION_ALLOWED_HOSTS", "cedar-agent, rinha-lb"),
+            ("AEGIS_INTEGRATION_ALLOWED_HOSTS", "cedar-agent, agent-lb"),
         ])
         .unwrap();
         let agent = config.integrations.cedar_agent.expect("agent configured");
@@ -228,7 +215,7 @@ mod tests {
         assert!(!format!("{agent:?}").contains("s3cret"));
         assert_eq!(
             config.integrations.allowed_hosts,
-            ["cedar-agent", "rinha-lb"]
+            ["cedar-agent", "agent-lb"]
         );
     }
 

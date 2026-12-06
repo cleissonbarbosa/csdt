@@ -30,11 +30,10 @@ were written from scratch against the interfaces described below.
 
 ## Assessment
 
-| Repository                                                                                                                                            | What it actually exposes                                 | Decision                                                 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
-| [`cedar-agent`](https://github.com/cleissonbarbosa/cedar-agent)                                                                                       | HTTP API: policy store, data store, `is_authorized`      | **Live adapter**, verified against a locally built agent |
-| [`rinha-backend-2026`](https://github.com/cleissonbarbosa/rinha-backend-2026) / [`-rust`](https://github.com/cleissonbarbosa/rinha-backend-2026-rust) | `GET /ready`, `POST /fraud-score` behind a load balancer | **Live adapter**, read-only readiness probe              |
-| [`ferrousDB`](https://github.com/cleissonbarbosa/ferrousDB)                                                                                           | Rust library, REPL and desktop GUI                       | **Not integrated** (see below)                           |
+| Repository                                                      | What it actually exposes                            | Decision                                                 |
+| --------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------- |
+| [`cedar-agent`](https://github.com/cleissonbarbosa/cedar-agent) | HTTP API: policy store, data store, `is_authorized` | **Live adapter**, verified against a locally built agent |
+| [`ferrousDB`](https://github.com/cleissonbarbosa/ferrousDB)     | Rust library, REPL and desktop GUI                  | **The database**, not an integration (see below)         |
 
 Other public repositories in the account (interpreters, editor configuration,
 a React Step Functions viewer, WordPress tooling…) have no bearing on cloud
@@ -104,40 +103,28 @@ same interface.
 **Limitations.** The simulation's own traffic still uses decisions computed by
 the embedded engine at start-up; the agent serves on-demand evaluations only.
 
-## rinha-backend-2026 — live adapter
+## ferrousDB — the database, not an integration
 
-`apps/server/src/integrations/rinha.rs`
+An embedded SQL database shipped as a library, a REPL and a desktop GUI. It
+has no network interface to adapt to, so it is not an integration: AEGIS
+links its library crate, `ferrous_db` from crates.io (the GUI is a separate
+crate and is not linked), as its own database. On the server it is the file
+`AEGIS_DATABASE` names; in the engine built for the browser it runs inside
+the WebAssembly module, on the image of its file the page keeps in
+IndexedDB. It keeps the last import and sessions saved by name, never an
+outcome ([SECURITY.md](SECURITY.md), "Database"). The version is pinned
+exactly, because its file format is a pre-release.
 
-**Verified interface** (`src/server.nim`, `api/src/http.rs`,
-`docker-compose.yml`): a load balancer on port 9999 in front of two API
-instances, answering `GET /ready` (`{"ready":true}`) and `POST /fraud-score`.
-There is **no** metrics, Prometheus or OpenTelemetry endpoint, and the
-repositories publish no benchmark results.
+FerrousDB also publishes a browser binding, `ferrous_wasm`. The engine does
+not use it: depending on it adds that crate's own exported functions, which
+take raw pointers, to the AEGIS module, whose boundary is `aegis_*` alone,
+and its API takes SQL text without parameters where `store.rs` binds every
+value. The engine uses the same `ferrous_db` engine the binding wraps, and
+the same whole-image persistence the binding describes for IndexedDB.
 
-**Decision.** The adapter issues read-only `GET /ready` probes at a fixed low
-rate (every 2 s, set by `AEGIS_RINHA_PROBE_SECONDS`, never more than one per
-second nor less than one an hour; exponential backoff while unreachable) and
-reports only what it measured itself: probes sent, probes succeeded, and the
-round-trip time of the last 60 successful probes. It never sends
-`POST /fraud-score`, never generates load and reports no throughput figure,
-because none can be observed from outside.
-
-**How it was verified.** Against an in-process double of the two endpoints
-(`apps/server/tests/integrations.rs`), including the assertion that nothing
-but `GET /ready` is ever requested. It has **not** been run against a live
-instance: the stack needs a multi-gigabyte reference dataset at build time.
-
-**Limitations.** Availability and probe latency only. The probe figures appear
-in the Integrations panel; they are not merged into the 3D topology.
-
-## ferrousDB — not integrated
-
-An educational storage engine (its README says not to use it in production)
-shipped as a library, a REPL and a `druid` desktop GUI. It has no network
-interface to adapt to, and linking it would pull a GUI toolkit into a headless
-server. Databases in the demo topology are therefore plain synthetic nodes.
-Forcing a connection here would add an integration to the count without adding
-anything a visitor could verify.
+Databases in the demo topology are still plain synthetic nodes: the
+database AEGIS keeps its own inputs in is not part of the platform it
+simulates.
 
 ## OpenTelemetry and cloud telemetry
 
@@ -174,8 +161,8 @@ Enforced in `apps/server/src/integrations/guard.rs` and `mod.rs`, with tests:
 ## The static site
 
 The application built around the engine in WebAssembly (`pnpm build:static`)
-lists the built-in simulation as its sole provider. The `cedar-agent` and
-`rinha-backend` adapters run on the AEGIS server.
+lists the built-in simulation as its sole provider. The `cedar-agent`
+adapter runs on the AEGIS server.
 
 An [incident capture](CAPTURES.md) opens on the static site as it does on a
 server: the browser reads it without the engine, and it is not a provider.

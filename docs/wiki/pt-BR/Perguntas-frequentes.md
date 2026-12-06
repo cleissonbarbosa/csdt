@@ -194,10 +194,20 @@ O site estático também instala um service worker que guarda os próprios
 arquivos do site, para que ele abra sem rede. Ele mantém um único cache,
 com o nome do build, que o build seguinte substitui.
 
+No site estático, o IndexedDB também guarda o banco de dados do motor: a
+última importação e as sessões que você salvou por nome. Volte para os
+arquivos iniciais da página, ou exclua uma sessão, para descartá-las;
+limpar os dados do site no navegador descarta tudo. Só uma aba do site as
+guarda por vez.
+
 Algumas coisas, de propósito, não são guardadas. Um arquivo de captura de
-incidente fica na memória da página e some ao recarregá-la. Os arquivos
-importados no site estático ficam na aba e somem ao recarregá-la; num
-servidor, uma importação fica na memória do servidor até ele reiniciar.
+incidente fica na memória da página e some ao recarregá-la. Num servidor,
+uma importação fica na memória do servidor até ele reiniciar, a menos que
+quem opera o servidor lhe dê um banco de dados (`AEGIS_DATABASE`).
+Esse banco de dados, quando existe, fica no servidor, não no seu navegador:
+ele guarda a última importação e as sessões salvas por nome, à vista de
+todos que alcançam o servidor
+([Modelo de segurança](Modelo-de-segurança#o-banco-de-dados)).
 
 ## Idioma
 

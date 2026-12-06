@@ -16,8 +16,10 @@ import {
   MetricsReportSchema,
   PlatformComparisonSchema,
   RecordingSummarySchema,
+  SavedSessionsSchema,
   ScenariosResponseSchema,
   SessionExportSchema,
+  SessionFileSchema,
   StreamMessageSchema,
   TopologiesResponseSchema,
   TopologySchema,
@@ -76,6 +78,9 @@ export const workspacePreview = () => sample('workspace-preview', WorkspacePrevi
 /** The report of the incident under way in the samples (credential stuffing). */
 export const incidentReport = () => sample('incident-report', IncidentReportSchema);
 export const session = () => sample('session', SessionExportSchema);
+export const savedSessionsOff = () => sample('saved-sessions-off', SavedSessionsSchema);
+export const savedSessions = () => sample('saved-sessions', SavedSessionsSchema);
+export const savedSession = () => sample('saved-session', SessionFileSchema);
 export const experiment = () => sample('experiment', ExperimentSchema);
 /** The surge on the bundled platform and on one with a larger gateway and one more service. */
 /** How much demand the bundled platform takes, and what each of its services takes with it. */

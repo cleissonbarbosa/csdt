@@ -279,7 +279,13 @@ the platform, the seed, the commands issued, the moment and the view, as a
 file or, when it is small, as a link. Opening one has the engine simulate
 it again; no figure travels with it, and a link is shown before it is
 opened. The address also follows the arrangement and the selection, so it is
-always a link to the view.
+always a link to the view. A server given a database (`AEGIS_DATABASE`, an
+embedded [FerrousDB](https://github.com/cleissonbarbosa/FerrousDB) file)
+also keeps sessions by name, for anyone who reaches it to open, and opens on
+the last import again after a restart. The static site does the same in the
+visitor's browser: FerrousDB runs inside the engine's WebAssembly module and
+the page keeps its image in IndexedDB. It keeps files and commands, never a
+figure the simulation produced.
 
 **Guided challenges**
 
@@ -460,6 +466,13 @@ cargo run -p aegis-server -- check-workspace examples/corner-shop
 AEGIS_WORKSPACE=examples/corner-shop cargo run --release -p aegis-server
 ```
 
+To keep the last import and sessions saved by name across restarts, give
+the server a database file (it writes the file and a `.wal` beside it):
+
+```bash
+AEGIS_DATABASE=./aegis.ferrous cargo run --release -p aegis-server
+```
+
 | Key              | Action                           | Key          | Action              |
 | ---------------- | -------------------------------- | ------------ | ------------------- |
 | <kbd>Space</kbd> | Play / pause                     | <kbd>/</kbd> | Search services     |
@@ -524,7 +537,7 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 |              |                                                                                                                                                                                             |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Backend**  | Rust · Axum 0.8 · Tokio · Serde · Tower · Tracing · cedar-policy 4.14 · reqwest                                                                                                             |
+| **Backend**  | Rust · Axum 0.8 · Tokio · Serde · Tower · Tracing · cedar-policy 4.14 · reqwest · FerrousDB (the database, on the server and in the browser)                                                |
 | **Frontend** | React 19 · TypeScript 6 (strict) · Vite 8 · Three.js r187 (WebGPU renderer, TSL) · React Three Fiber 9 · Tailwind CSS 4 · Radix UI · Zustand · TanStack Query · zod 4 · B612 typeface (OFL) |
 | **Tests**    | cargo test · Vitest · Testing Library · Playwright                                                                                                                                          |
 | **Tooling**  | pnpm workspaces · Clippy · rustfmt · ESLint · Prettier · Docker Compose · GitHub Actions                                                                                                    |
@@ -536,13 +549,13 @@ projects by the same author, each built against an interface that was read in
 the repository and tested. Details and limitations:
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
-| Project                                                                     | Kind         | What AEGIS does with it                                                                 | Verified how                                                                                 |
-| --------------------------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [cedar-agent](https://github.com/cleissonbarbosa/cedar-agent)               | Live adapter | Evaluates Authorization Explorer requests with a local agent (`POST /v1/is_authorized`) | Against a locally built agent: decisions match the embedded engine for all 15 request shapes |
-| [rinha-backend-2026](https://github.com/cleissonbarbosa/rinha-backend-2026) | Live adapter | Read-only `GET /ready` probes; reports only what it measures                            | Against an in-process double of the interface; not run against a live stack                  |
+| Project                                                       | Kind         | What AEGIS does with it                                                                 | Verified how                                                                                 |
+| ------------------------------------------------------------- | ------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| [cedar-agent](https://github.com/cleissonbarbosa/cedar-agent) | Live adapter | Evaluates Authorization Explorer requests with a local agent (`POST /v1/is_authorized`) | Against a locally built agent: decisions match the embedded engine for all 15 request shapes |
 
-Not integrated: [ferrousDB](https://github.com/cleissonbarbosa/ferrousDB) (no
-network interface to adapt to). The incident capture exporters, for
+[FerrousDB](https://github.com/cleissonbarbosa/FerrousDB) is not an
+integration but a dependency: the `ferrous_db` crate is the database, in the
+server and in the engine built for the browser. The incident capture exporters, for
 CloudWatch Application Signals and for Tempo and Prometheus, are not
 integrations either: they are scripts an operator runs with their own
 credentials, and AEGIS never runs them
@@ -594,7 +607,9 @@ Method, raw data and caveats: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
   the browser and never sent to the server.
 - **Your files are data.** A workspace is read from one directory before the
   server listens, or imported through the interface: checked first, held in
-  memory, never written to disk and undone with a click. Either way a
+  memory and undone with a click. Only a server given a database
+  (`AEGIS_DATABASE`) writes it down, to open on it after a restart, and the
+  static site keeps it in the visitor's own browser. Either way a
   scenario file can only change numbers inside the model. On a shared server
   `AEGIS_IMPORT=off` switches importing off.
 - **Hardened edges.** Typed input validation, per-client rate limits,
@@ -684,7 +699,6 @@ scripts             Screenshot and benchmark runners, the incident capture scrip
 ## Roadmap
 
 - Direct OTLP ingestion for streaming topology updates.
-- Merge live probe data into the scene as its own clearly-labelled region.
 - True orthographic projection as an option, with its own picking and zoom.
 - The bundled platform's own text (scenario descriptions, event messages,
   the catalogue's labels) in Portuguese; the interface is translated, what

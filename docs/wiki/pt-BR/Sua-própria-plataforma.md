@@ -159,11 +159,17 @@ O que mais o diálogo faz:
   `check-workspace`, `diff-workspace`).
 - Uma importação fica na memória do servidor. Reiniciá-lo, ou **Voltar para
   os arquivos iniciais do servidor**, traz de volta os arquivos com que ele
-  iniciou. Para manter uma importação, salve-a e inicie o servidor com ela.
+  iniciou. Para manter uma importação, salve-a e inicie o servidor com ela,
+  ou dê ao servidor um banco de dados (`AEGIS_DATABASE`): ele então volta a
+  usar a última importação quando reinicia, até que **Voltar para os
+  arquivos iniciais do servidor** a descarte. Arquivos guardados que não
+  montam mais não são aplicados; o diálogo diz por quê, e **Descartar os
+  arquivos guardados** os remove.
 - `AEGIS_IMPORT=off` desliga a importação; o diálogo passa a apenas salvar.
-- No site estático, a importação funciona do mesmo jeito e os arquivos
-  ficam na aba; um espaço de trabalho lido na inicialização exige o
-  servidor.
+- No site estático, a importação funciona do mesmo jeito, e o navegador
+  guarda a última importação: a página volta a usá-la quando é carregada,
+  até que **Voltar para os arquivos iniciais da página** a descarte. Um
+  espaço de trabalho lido na inicialização exige o servidor.
 
 ### O que o Cedar decidiria diferente
 

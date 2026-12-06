@@ -15,7 +15,7 @@ states the boundaries that make that true and how each one is enforced.
 | Boundary                                      | How it is enforced                                                                                                                                                                                                                                                                                                                                                                                       |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **No real attacks.**                          | Scenarios are declarative data that change numbers inside the simulation engine. The `simulation` and `incidents` modules perform no I/O.                                                                                                                                                                                                                                                                |
-| **No network scanning.**                      | No code in AEGIS scans a host or a port. The two live adapters send fixed HTTP requests (cedar-agent's health check and its policy, data and `is_authorized` endpoints; rinha-backend's `GET /ready`) to the single target configured for each, through `guard.rs`.                                                                                                                                      |
+| **No network scanning.**                      | No code in AEGIS scans a host or a port. The live adapter sends fixed HTTP requests (cedar-agent's health check and its policy, data and `is_authorized` endpoints) to the single target configured for it, through `guard.rs`.                                                                                                                                                                          |
 | **No infrastructure changes.**                | The server, the engine and the page contain no cloud SDK and hold no cloud credential. The capture exporters and the inventory collectors in `scripts/` run on the operator's own machine, call read operations only (listed in [CAPTURES.md](CAPTURES.md) and [INVENTORY.md](INVENTORY.md)), and write no credential, token, backend address or provider identifier into a file; AEGIS never runs them. |
 | **No outbound connections by default.**       | Demo Mode makes none. Integrations must be configured on the server _and_ switched on by the operator.                                                                                                                                                                                                                                                                                                   |
 | **No remote targets.**                        | Live adapters accept loopback targets only, unless a host is explicitly allow-listed.                                                                                                                                                                                                                                                                                                                    |
@@ -57,11 +57,14 @@ source link, no ARN. On a server other people reach, draft a capture of a
 real system only if its service names may be seen there; the static site
 keeps the draft in the tab.
 
-AEGIS collects no telemetry about its users and stores nothing outside the
+AEGIS collects no telemetry about its users and, unless an operator gives
+the server a database ("Database", below), stores nothing outside the
 browser. There, `localStorage` holds the settings (`aegis.settings.v1`) and
 the guide's progress (`aegis.guide.v1`: whether the orientation card was
 seen, and which challenges were answered); on the static site the service
-worker also keeps the build's own files in Cache Storage.
+worker also keeps the build's own files in Cache Storage, and IndexedDB
+holds the engine's database: the last import and the sessions saved by name
+("In the browser", below).
 
 ## Workspace
 
@@ -81,7 +84,9 @@ it holds in the browser. This is what the route can and cannot do:
 - **It receives content, never a path to open.** The request carries each
   file's text. A file's declared path only says which part of the workspace it
   belongs to; nothing derived from a request is ever opened, listed or
-  written. An import is held in memory and is gone when the server restarts.
+  written. An import is held in memory and is gone when the server restarts,
+  unless the server has a database ("Database", below), which keeps its files
+  to open on them again.
 - **It is checked before it is applied.** The files are parsed, validated and
   compiled exactly as a directory is at start-up. If anything is wrong the
   import is refused with the file and the reason, and what is running is not
@@ -222,6 +227,90 @@ takes an outcome, and what each can make the server do is bounded.
   and opens it in the page (an id that names none is ignored); a capture
   read from a file is never named in the address.
 
+## Database
+
+`AEGIS_DATABASE` is unset by default, and then the server writes no file at
+all. Set, it names one file of
+[FerrousDB](https://github.com/cleissonbarbosa/FerrousDB), an embedded SQL
+database compiled into the server, which keeps two things across restarts:
+
+- **The files of the last import**, which the server opens on again when it
+  starts, built and checked exactly as an import is. If they no longer build
+  (a file this version refuses, or importing switched off since), the server
+  starts on what it was given instead, leaves the kept files as they are,
+  and says why: in `GET /workspace` (`restoreProblem`) and in the import
+  dialog, which offers to forget them. Returning to what the server started
+  with (`POST /demo/workspace/reset`) forgets them.
+- **Sessions saved by name** from the session dialog: the same
+  `aegis-session` file the page downloads, checked as one is loaded (a
+  decision in it is refused) and, when it carries its platform's files,
+  built as an import is before it is kept. `GET /saved-sessions` lists them,
+  `GET /saved-sessions/{id}` returns one, and `POST /demo/saved-sessions/save`
+  and `POST /demo/saved-sessions/delete` add and remove one.
+
+What holds it to this:
+
+- **It keeps inputs, never outcomes.** Files and command lists only: no
+  event, sample, decision or report is written, and nothing read back
+  reaches the timeline except through the code that builds an import and
+  the code that loads a session. Opening a saved session simulates it
+  again, as opening a file does.
+- **It is bounded.** At most 100 sessions and 64 MiB of them, a name of at
+  most 120 characters and no control character, and the 8 MiB of an import
+  per request. A save past a bound is refused (409) and writes nothing.
+- **It is written before anything changes.** An import is written to the
+  database before it is applied; if that fails, the import is refused and
+  what is running is not touched.
+- **Its statements are fixed.** The server lays out its three tables when
+  the file is new; every statement after that goes through a connection
+  that may not change the layout, drop a table, write without a condition
+  or touch more than one row. A file with another layout is refused at
+  start-up, and the server does not start.
+- **The file is the server's.** It is opened by `store.rs` alone and never
+  named by a request. Beside it FerrousDB writes its journal
+  (`<file>.wal`): name a file in a directory only the server's user can
+  write. In the container image that is `/data`, a volume the compose file
+  shows how to mount; the root filesystem stays read-only.
+- **Whoever can reach the API can read and delete what is kept.** There is
+  no authentication and a saved session has no owner; the session dialog
+  says so where a session is saved. Do not save, or name, a session with
+  anything that should not be seen by everyone who reaches the server.
+  `AEGIS_IMPORT=off` also refuses to save a session that carries files.
+
+### In the browser
+
+The static site keeps the same two things, with the same code: FerrousDB is
+compiled into the engine's module with the rest of the server library, and
+`store.rs` runs there in memory, with the same tables, statements, checks
+and bounds. The page keeps the image of the database, the bytes of its
+file, in the browser's IndexedDB, and hands it to the engine when the page
+is loaded. What changes:
+
+- **What is kept stays in the visitor's browser.** Nothing is sent
+  anywhere; the site still requests nothing but its own files. Clearing the
+  site's data in the browser deletes it, and nothing else does.
+- **It belongs to an origin, not to a site.** Storage is per origin, and a
+  static host may serve several sites from one: every project site of an
+  account on GitHub Pages shares its `<account>.github.io` origin. The
+  database is named after the path the site is served from
+  (`aegis /<path>/`), so two builds of AEGIS keep apart, but any page of the
+  origin can read or replace it. Save nothing there that the origin's other
+  sites should not see. A replaced image gains nothing: it is checked as a
+  file is when it is opened, and what it holds goes through the checks of an
+  import and of a loaded session.
+- **An image that cannot be opened is left alone.** One written by another
+  layout, or not a FerrousDB file at all, is never rewritten: the page keeps
+  nothing and the session dialog says why. Clearing the site's data starts
+  again.
+- **One tab keeps it at a time.** Each tab holds its own copy, and a copy
+  written back over another's would lose what the other saved, so the first
+  tab holds a lock (a Web Lock named like the database) for as long as it is
+  open. A tab opened beside it keeps nothing, and its session dialog says
+  why.
+- **A change is written before it is answered.** If the browser refuses the
+  write (its storage is full), the tab keeps nothing more from then on and
+  says so; what the page said was saved before that is in the browser.
+
 ## Server
 
 **Input validation.** Request bodies are deserialised into typed structures
@@ -229,7 +318,9 @@ that reject unknown fields. Identifiers are restricted to a conservative
 character set and length; Cedar entity references and contexts are
 length-bounded and parsed before use; bodies are capped at 16 KiB, except
 those of a workspace check, comparison or import, which carry files and are
-capped at 8 MiB, and that of a session, capped at 256 KiB.
+capped at 8 MiB, that of a session, capped at 256 KiB, and that of a
+session saved by name, which may carry its platform's files, capped at
+8 MiB.
 
 **Rate limiting.** A per-client token bucket in front of every route, with a
 small burst for mutations (40, refilling at 8/s) and a larger one for reads.
@@ -320,14 +411,16 @@ holds there unchanged. What is different is where it runs.
   and, when one is opened, a bundled incident capture) and nothing else, and
   a test fails if it requests anything more.
 - **The module cannot reach out.** It is built with no imports at all: no
-  network, no clock, no storage, no DOM. Text goes in, text comes out. This
-  is checked on the built file, not assumed.
+  network, no clock, no storage, no DOM. Text goes in, text comes out, and
+  the image of its database goes in and out as bytes, which the page keeps.
+  This is checked on the built file, not assumed.
 - **The live adapters do not exist in it.** The code that makes outbound
-  requests is not compiled into the module, and the two adapters are not
-  listed. Asking for a decision from `cedar-agent` is refused, as it is on a
+  requests is not compiled into the module, and the cedar-agent adapter is
+  not listed. Asking for a decision from `cedar-agent` is refused, as it is on a
   server with none connected.
-- **An import stays in the tab.** Files are checked by the same code as on
-  the server, held in the page's memory and gone on reload. Nobody else
+- **An import stays in the browser.** Files are checked by the same code as
+  on the server and kept in the browser's own database, which opens on them
+  again when the page is loaded ("In the browser", above). Nobody else
   shares the simulation, so there is nothing to switch off.
 - **The policy travels in the page.** A static host sets no headers for it,
   so the build writes the policy into the document:
@@ -367,10 +460,12 @@ to reach, because there is no server.
 ## Containers
 
 - Server: distroless image, non-root user, read-only root filesystem, all
-  capabilities dropped, `no-new-privileges`.
+  capabilities dropped, `no-new-privileges`. The one directory it may write,
+  `/data`, is empty in the image and used only when `AEGIS_DATABASE` names
+  a file in it on a mounted volume.
 - Web: unprivileged nginx, all capabilities dropped, `no-new-privileges`. It
-  caps request bodies to the API at 32 KiB, and at 8 MiB on the two routes
-  that carry files, which it passes through without buffering them to disk.
+  caps request bodies to the API at 32 KiB, and at 8 MiB on the routes
+  that carry files (the workspace's, and saving a session by name), which it passes through without buffering them to disk.
 - The API port is not published; it is reachable only through the web
   container. The web port binds to `127.0.0.1` by default.
 
@@ -395,7 +490,8 @@ to reach, because there is no server.
 
 AEGIS has **no authentication**. It is a demonstration meant to run on a
 developer machine or behind something that provides access control. Anyone who
-can reach the API can start scenarios and reset the simulation (they cannot
+can reach the API can start scenarios and reset the simulation, and on a
+server with a database read and delete the sessions saved on it (they cannot
 reach anything else through it). If you expose it, put it behind an
 authenticating reverse proxy and set `AEGIS_ALLOWED_ORIGINS` to the exact
 public origin.

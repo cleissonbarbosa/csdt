@@ -10,11 +10,12 @@
  * states an outcome: a decision or a figure is always the engine's.
  */
 import {
-  RecordingSchema,
-  WorkspaceBundleSchema,
+  SessionFileSchema,
   type Recording,
   type Scenario,
   type SessionExport,
+  type SessionFile,
+  type SessionView,
   type WorkspaceBundle,
 } from '@aegis/contracts';
 import { z } from 'zod';
@@ -27,26 +28,14 @@ import { LAYOUT_MODES, useUi, type Selection } from '@/stores/ui';
 
 import { actions } from './actions';
 
-/** How the model is being looked at: what a link can carry by itself. */
-export const SessionViewSchema = z.object({
-  arrangement: z.enum(['layers', 'regions', 'dependencies']).optional(),
-  view: z.enum(['scene', 'table']).optional(),
-  /** `node:<id>`, `edge:<id>` or `group:<id>`. */
-  select: z.string().max(300).optional(),
-});
-export type SessionView = z.infer<typeof SessionViewSchema>;
-
-export const SessionFileSchema = z.object({
-  format: z.literal('aegis-session'),
-  version: z.literal(1),
-  recording: RecordingSchema,
-  /** Where the cursor was. */
-  cursorMs: z.number().int().nonnegative().optional(),
-  view: SessionViewSchema.optional(),
-  /** The platform's files, when it is not the bundled one. */
-  workspace: WorkspaceBundleSchema.optional(),
-});
-export type SessionFile = z.infer<typeof SessionFileSchema>;
+// The file's format is part of the contract: a server with a database keeps
+// it whole (`/saved-sessions`).
+export {
+  SessionFileSchema,
+  SessionViewSchema,
+  type SessionFile,
+  type SessionView,
+} from '@aegis/contracts';
 
 /** A link longer than this is refused by some servers and chat tools. */
 export const MAX_LINK_CHARS = 6000;

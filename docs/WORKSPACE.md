@@ -97,7 +97,14 @@ same without a restart.
   `diff-workspace`.
 - An import lives in the server's memory. A restart, or **Return to what the
   server started with**, brings back the files it started with. To keep an
-  import, save it and start the server with it.
+  import, save it and start the server with it, or give the server a
+  database (`AEGIS_DATABASE=<file>`): it then keeps the files of the last
+  import and opens on them again when it restarts, until **Return to what
+  the server started with** forgets them. Kept files that no longer build
+  are not applied; the dialog says why and offers to forget them
+  ([SECURITY.md](SECURITY.md), "Database"). On the static site the browser
+  keeps them the same way, in its own storage, and the page opens on them
+  again when it is loaded, until **Return to what this page opened with**.
 
 There is one simulation, so applying an import starts a new timeline for
 everyone connected. `AEGIS_IMPORT=off` switches importing off; the dialog then
@@ -656,6 +663,21 @@ commands, and it may hold none (time simply passed). The export omits
 on-demand Cedar decisions and counts them. A comparison of an intervention (`POST
 /api/v1/demo/experiments/compare`) returns its two runs as recordings too.
 
+A server with a database (`AEGIS_DATABASE`) also keeps sessions by name:
+**Save on this server** in the same dialog, and **Saved on this server**
+under **Open a session**. What it keeps is that same file, checked as it is
+when loaded, and one that carries files is built as an import is first. The
+static site keeps them in the browser, with the same code (**Save in this
+browser**, **Saved in this browser**); a second tab of it keeps nothing and
+says why.
+
+| Route                                     |                                                                                                                                        |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/saved-sessions`              | `{ "enabled", "problem"?, "limit", "sessions" }`; `enabled` is false without a database, and `problem` says why where one was expected |
+| `GET /api/v1/saved-sessions/{id}`         | the session file kept under that id                                                                                                    |
+| `POST /api/v1/demo/saved-sessions/save`   | `{ "name", "session" }`; 409 past 100 sessions or 64 MiB                                                                               |
+| `POST /api/v1/demo/saved-sessions/delete` | `{ "id" }`; the list as it is after                                                                                                    |
+
 ## Cedar
 
 The embedded engine is the `cedar-policy` crate. The workspace decides what it
@@ -880,7 +902,9 @@ POST /api/v1/demo/experiments/weak-points   {}
 - It cannot make the server open anything. A directory is read once, before
   the server listens, from the one place named in `AEGIS_WORKSPACE`. An import
   carries the text of its files; the paths in it only say which part each
-  file belongs to, and nothing is written to disk.
+  file belongs to. Nothing is written to disk, except into the database
+  `AEGIS_DATABASE` names, when the operator gave the server one (on the
+  static site, the browser's own storage, which the page writes).
 - It cannot make AEGIS contact anything. Scenarios have no effect that leaves
   the engine, and the `simulation` and `incidents` modules still perform no
   I/O.

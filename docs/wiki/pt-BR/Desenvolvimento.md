@@ -28,7 +28,7 @@ cada parte.
 
 | Ferramenta | Versão                                                                        | Onde é definida                     |
 | ---------- | ----------------------------------------------------------------------------- | ----------------------------------- |
-| Rust       | stable, com `rustfmt` e `clippy`; a versão mínima suportada é a 1.85          | `rust-toolchain.toml`, `Cargo.toml` |
+| Rust       | stable, com `rustfmt` e `clippy`; a versão mínima suportada é a 1.89          | `rust-toolchain.toml`, `Cargo.toml` |
 | Node       | 24; o campo `engines` exige no mínimo a 22.12                                 | `.nvmrc`, `package.json`            |
 | pnpm       | 12.18.0                                                                       | `packageManager` no `package.json`  |
 | wasm32     | o alvo `wasm32-unknown-unknown`, só para o site estático                      | `scripts/build-engine.sh`           |

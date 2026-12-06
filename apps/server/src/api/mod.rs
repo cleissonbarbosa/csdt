@@ -22,6 +22,7 @@ use crate::application::SimulationService;
 use crate::clock::Instant;
 use crate::config::Config;
 use crate::integrations::ProviderRegistry;
+use crate::store::Storage;
 
 use error::ApiError;
 
@@ -41,6 +42,8 @@ pub struct AppState {
     pub service: Arc<SimulationService>,
     pub providers: Arc<ProviderRegistry>,
     pub config: Arc<Config>,
+    /// The database, when the server has one (`AEGIS_DATABASE`).
+    pub storage: Arc<Storage>,
     #[cfg(not(target_arch = "wasm32"))]
     pub limits: Arc<Limits>,
     pub started: Instant,
@@ -115,6 +118,16 @@ fn route_table() -> Router<AppState> {
             post(routes::workspace_preview).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES)),
         )
         .route("/demo/workspace/reset", post(routes::workspace_reset))
+        .route("/saved-sessions", get(routes::saved_sessions))
+        .route("/saved-sessions/{id}", get(routes::saved_session))
+        .route(
+            "/demo/saved-sessions/save",
+            post(routes::saved_session_save).layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES)),
+        )
+        .route(
+            "/demo/saved-sessions/delete",
+            post(routes::saved_session_delete),
+        )
         .route(
             "/demo/authorization/catalog",
             get(routes::authorization_catalog),

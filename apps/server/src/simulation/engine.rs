@@ -990,7 +990,7 @@ fn decision_title(evaluated: &EvaluatedRequest) -> String {
 fn emit_authz_samples(ctx: &StepContext, state: &mut SimState, em: &mut Emitter) {
     let topo = ctx.topo;
     let tick = state.tick;
-    if tick % AUTHZ_SAMPLE_TICKS == 0 {
+    if tick.is_multiple_of(AUTHZ_SAMPLE_TICKS) {
         // Draw unconditionally to keep the stream independent of the table.
         let roll_request = state.rng.next_f64();
         let roll_node = state.rng.next_f64();
@@ -1038,7 +1038,7 @@ fn emit_authz_samples(ctx: &StepContext, state: &mut SimState, em: &mut Emitter)
             continue;
         };
         // Stagger flows so their decisions do not all land on one tick.
-        if (tick + index as u64 * 3) % AUTHZ_FLOW_TICKS != 0 {
+        if !(tick + index as u64 * 3).is_multiple_of(AUTHZ_FLOW_TICKS) {
             continue;
         }
         let rate = state.channels.value(ChannelKey::FlowRate(index as u16));

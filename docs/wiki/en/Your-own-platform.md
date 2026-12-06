@@ -150,10 +150,16 @@ What else the dialog does:
   directory is (`AEGIS_WORKSPACE`, `check-workspace`, `diff-workspace`).
 - An import lives in the server's memory. A restart, or **Return to what the
   server started with**, brings back the files it started with. To keep an
-  import, save it and start the server with it.
+  import, save it and start the server with it, or give the server a
+  database (`AEGIS_DATABASE`): it then opens on the last import again when
+  it restarts, until **Return to what the server started with** forgets it.
+  Kept files that no longer build are not applied; the dialog says why, and
+  **Forget the kept files** drops them.
 - `AEGIS_IMPORT=off` switches importing off; the dialog then only saves.
-- On the static site, importing works the same way and the files stay in
-  the tab; a workspace read at start-up needs the server.
+- On the static site, importing works the same way, and the browser keeps
+  the last import: the page opens on it again when it is loaded, until
+  **Return to what this page opened with** forgets it. A workspace read at
+  start-up needs the server.
 
 ### What Cedar would decide differently
 

@@ -27,15 +27,19 @@ services:
       AEGIS_CEDAR_AGENT_URL: ${AEGIS_CEDAR_AGENT_URL:-}
       AEGIS_CEDAR_AGENT_TOKEN: ${AEGIS_CEDAR_AGENT_TOKEN:-}
       AEGIS_CEDAR_AGENT_SYNC: ${AEGIS_CEDAR_AGENT_SYNC:-false}
-      AEGIS_RINHA_URL: ${AEGIS_RINHA_URL:-}
       AEGIS_INTEGRATION_ALLOWED_HOSTS: ${AEGIS_INTEGRATION_ALLOWED_HOSTS:-}
       # Importing files from the interface. Set to off where others share it.
       AEGIS_IMPORT: ${AEGIS_IMPORT:-on}
       # Your own topologies, scenarios and policies (docs/WORKSPACE.md):
       # uncomment this line and the volume below.
       # AEGIS_WORKSPACE: /workspace
+      # A database that keeps the last import and sessions saved by name
+      # across restarts (docs/SECURITY.md, "Database"): uncomment this line,
+      # the `aegis-data` volume below and the `volumes` at the end.
+      # AEGIS_DATABASE: /data/aegis.ferrous
     # volumes:
     #   - ./my-platform:/workspace:ro
+    #   - aegis-data:/data
     # The API is reachable only through the web container's proxy.
     expose:
       - '8787'
@@ -62,3 +66,7 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+
+# The database's volume, for AEGIS_DATABASE above.
+# volumes:
+#   aegis-data:

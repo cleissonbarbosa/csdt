@@ -1263,14 +1263,7 @@ describe('platform files', () => {
 });
 
 describe('integrations and settings', () => {
-  it('lists the remaining providers and can disconnect a live adapter', async () => {
-    const providers = fixtures.providers();
-    api.providers.mockResolvedValue(
-      providers.map((provider) =>
-        provider.id === 'rinha-backend' ? { ...provider, state: 'connected' } : provider,
-      ),
-    );
-    api.disconnectProvider.mockResolvedValue(providers);
+  it('lists the remaining providers and says how to configure a live adapter', async () => {
     const user = userEvent.setup();
     renderApp();
     await user.click(screen.getByTestId('open-integrations'));
@@ -1284,11 +1277,25 @@ describe('integrations and settings', () => {
       'https://github.com/cleissonbarbosa/cedar-agent',
     );
 
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
     expect(within(dialog).getByTestId('provider-demo-simulation')).toBeInTheDocument();
-    const rinha = within(dialog).getByTestId('provider-rinha-backend');
-    await user.click(within(rinha).getByRole('button', { name: 'Disconnect' }));
-    expect(api.disconnectProvider).toHaveBeenCalledWith('rinha-backend');
+  });
+
+  it('can disconnect a connected live adapter', async () => {
+    const providers = fixtures.providers();
+    api.providers.mockResolvedValue(
+      providers.map((provider) =>
+        provider.id === 'cedar-agent' ? { ...provider, state: 'connected' } : provider,
+      ),
+    );
+    api.disconnectProvider.mockResolvedValue(providers);
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(screen.getByTestId('open-integrations'));
+    const dialog = await screen.findByRole('dialog', { name: 'Integrations' });
+    const agent = within(dialog).getByTestId('provider-cedar-agent');
+    await user.click(within(agent).getByRole('button', { name: 'Disconnect' }));
+    expect(api.disconnectProvider).toHaveBeenCalledWith('cedar-agent');
   });
 
   it('persists settings and applies reduced motion', async () => {

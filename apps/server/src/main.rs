@@ -382,7 +382,6 @@ async fn main() -> ExitCode {
         edges = world.topo.edge_count(),
         workspace = state.config.workspace.is_some(),
         cedar_agent_configured = state.config.integrations.cedar_agent.is_some(),
-        rinha_configured = state.config.integrations.rinha.is_some(),
         "AEGIS server starting in demo mode"
     );
 

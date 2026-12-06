@@ -15,7 +15,7 @@ descreve cada limite e como ele é garantido.
 | Limite                                            | Como é garantido                                                                                                                                                                |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Nenhum ataque real**                            | Cenários são dados declarativos que mudam números dentro do motor. Os módulos `simulation` e `incidents` não fazem E/S                                                          |
-| **Nenhuma varredura de rede**                     | Nenhum código varre um host ou uma porta. Os dois adaptadores ao vivo enviam requisições HTTP fixas ao único alvo configurado para cada um, por meio do `guard.rs`              |
+| **Nenhuma varredura de rede**                     | Nenhum código varre um host ou uma porta. O adaptador ao vivo envia requisições HTTP fixas ao único alvo configurado para ele, por meio do `guard.rs`                           |
 | **Nenhuma mudança de infraestrutura**             | O servidor, o motor e a página não têm SDK de nuvem nem guardam credencial de nuvem. Os scripts do operador só fazem operações de leitura e não escrevem credenciais em arquivo |
 | **Nenhuma conexão de saída por padrão**           | O modo de demonstração não abre nenhuma. Uma integração precisa ser configurada no servidor _e_ ativada pelo operador                                                           |
 | **Nenhum alvo remoto**                            | Os adaptadores ao vivo só aceitam alvos de loopback, a menos que um host esteja explicitamente autorizado                                                                       |
@@ -39,8 +39,11 @@ for a plataforma que ela descreve.
 
 O AEGIS não coleta telemetria sobre quem o usa e não guarda nada fora do
 `localStorage` do navegador (preferências de exibição e o seu progresso no
-guia), que ele não envia a lugar nenhum. No site estático, o service worker
-também guarda os arquivos da própria versão no Cache Storage.
+guia), que ele não envia a lugar nenhum, a menos que quem opera o servidor
+lhe dê um banco de dados ([abaixo](#o-banco-de-dados)). No site estático, o service worker
+também guarda os arquivos da própria versão no Cache Storage, e o IndexedDB
+guarda o banco de dados do motor: a última importação e as sessões salvas
+por nome.
 
 ### Uma captura de incidente fica na aba
 
@@ -84,8 +87,9 @@ mesmas verificações.
   aberto, listado ou escrito. Os arquivos são conferidos exatamente como um
   diretório antes de qualquer coisa ser aplicada
   (`POST /demo/workspace/check` confere sem aplicar), mantidos na memória e
-  descartados quando o servidor reinicia. `POST /demo/workspace/reset`
-  volta ao que o servidor tinha ao iniciar.
+  descartados quando o servidor reinicia, a menos que o servidor tenha um
+  [banco de dados](#o-banco-de-dados). `POST /demo/workspace/reset` volta
+  ao que o servidor tinha ao iniciar.
 - **Uma importação substitui o que todos veem.** Só existe uma simulação;
   por isso, num servidor compartilhado, desligue a importação com
   `AEGIS_IMPORT=off`. As rotas que recebem arquivos (conferência,
@@ -175,6 +179,26 @@ página só a carrega quando você pede. A vista
 (`?arrangement=regions&select=node:use-auth`), `?challenge=<id>` e
 `?capture=<id>` nomeiam coisas que a página mostra; `?capture=` só pode
 nomear uma captura incluída no pacote.
+
+## O banco de dados
+
+`AEGIS_DATABASE` vem vazia por padrão, e então o servidor não grava nenhum
+arquivo. Definida, ela indica um arquivo do
+[FerrousDB](https://github.com/cleissonbarbosa/FerrousDB), um banco de dados
+SQL embutido, que guarda os arquivos da última importação (o servidor volta
+a usá-los quando reinicia) e as sessões salvas por nome no diálogo de
+sessão.
+
+| O que o limita                            | Como                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entradas, nunca resultados                | Só arquivos e listas de comandos. O que é lido de volta só chega à linha do tempo pelo código que monta uma importação e pelo que carrega uma sessão; nada é inventado                                                                                                                       |
+| Arquivos guardados são conferidos de novo | Na inicialização, são montados exatamente como numa importação. Arquivos que não montam mais não são aplicados, e o diálogo de importação diz por quê e oferece descartá-los                                                                                                                 |
+| Gravado antes de qualquer mudança         | Uma importação é gravada antes de ser aplicada; se a gravação falha, a importação é recusada e nada muda. O reset descarta os arquivos guardados                                                                                                                                             |
+| Limitado                                  | No máximo 100 sessões e 64 MiB delas, um nome de no máximo 120 caracteres, 8 MiB por requisição; salvar além de um limite é recusado (409)                                                                                                                                                   |
+| Comandos fixos                            | Três tabelas, criadas quando o arquivo é novo; nenhum comando depois disso pode alterá-las ou afetar mais de uma linha. Um arquivo com outro layout impede o servidor de iniciar                                                                                                             |
+| Um arquivo, do servidor                   | Aberto só por `store.rs`, nunca indicado por uma requisição, com o diário (`<file>.wal`) ao lado. No contêiner, um volume em `/data`; o sistema de arquivos raiz continua somente leitura                                                                                                    |
+| Aberto a quem alcança a API               | Sem autenticação e sem dono: quem alcança o servidor pode listar, abrir e excluir as sessões salvas, e o diálogo avisa                                                                                                                                                                       |
+| No site estático, no navegador            | O mesmo código, no módulo do motor. A página guarda a imagem do arquivo no IndexedDB, com um nome feito do caminho do site, uma aba por vez; uma segunda aba não guarda nada e diz por quê. Qualquer página da mesma origem pode lê-la (no GitHub Pages, todos os sites de projeto da conta) |
 
 ## O servidor
 
@@ -271,9 +295,11 @@ vale ali sem mudança.
   próprios arquivos e nada mais, e um teste falha se ela pedir algo além.
 - **O módulo não consegue sair.** Ele é compilado sem nenhuma importação:
   nem rede, nem relógio, nem armazenamento, nem DOM. Isso é conferido no
-  arquivo compilado.
-- **Os adaptadores ao vivo não existem nele**, e uma importação fica na
-  aba: mantida na memória da página e descartada ao recarregar.
+  arquivo compilado. A imagem do banco de dados dele entra e sai como bytes,
+  e a página a guarda.
+- **Os adaptadores ao vivo não existem nele**, e uma importação fica no
+  navegador: guardada no banco de dados dele e usada de novo quando a
+  página é carregada.
 - **A política vai dentro da página.** Um servidor estático não define
   cabeçalhos para ela, então o build escreve a política no documento. Ela
   acrescenta `'wasm-unsafe-eval'`, que permite compilar um módulo

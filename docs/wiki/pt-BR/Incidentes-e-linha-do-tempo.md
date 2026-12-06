@@ -305,16 +305,30 @@ que a sessão contém, e nada muda até você clicar em **Abrir esta sessão**. 
 o motor a simula de novo: nenhum número viaja com uma sessão. Abrir uma
 sessão substitui a linha do tempo em uso.
 
+Um servidor com banco de dados (`AEGIS_DATABASE`) também guarda sessões por
+nome. **Salvar neste servidor** guarda a sessão da tela com o nome que você
+der, e **Salvas neste servidor**, em **Abrir uma sessão**, lista as sessões
+guardadas: **Ver** mostra uma delas como um arquivo é mostrado, e a lixeira
+a exclui depois que você confirma. Quem alcança o servidor pode abrir e
+excluir essas sessões. Sem banco de dados, nada disso aparece.
+
+O site estático guarda as sessões no seu navegador, com o mesmo código:
+**Salvar neste navegador** e **Salvas neste navegador**. Elas ficam naquele
+dispositivo, para aquele site, até você excluí-las ou limpar os dados do
+site. Só uma aba do site as guarda por vez; uma segunda aba avisa isso no
+diálogo de sessão.
+
 ## Rotas por trás desta página
 
-| Rota                                                     | O que faz                                                                                 |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `POST /api/v1/demo/scenarios/start` · `/reset`           | Inicia um cenário, ou reinicia a simulação                                                |
-| `POST /api/v1/demo/playback/control`                     | `play`, `pause`, `step`, `seek`, `setSpeed`, `replay`, e `live` para o agora da simulação |
-| `POST /api/v1/demo/faults/inject` · `/clear`             | Aplica ou retira uma falha                                                                |
-| `GET /api/v1/incidents/{id}/report`                      | Um incidente lido de volta a partir do registro                                           |
-| `POST /api/v1/demo/experiments/compare` · `/trial`       | Uma intervenção comparada, uma falha experimentada                                        |
-| `GET /api/v1/session` · `POST /api/v1/demo/session/load` | A linha do tempo como o que a reproduz                                                    |
+| Rota                                                                   | O que faz                                                                                 |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /api/v1/demo/scenarios/start` · `/reset`                         | Inicia um cenário, ou reinicia a simulação                                                |
+| `POST /api/v1/demo/playback/control`                                   | `play`, `pause`, `step`, `seek`, `setSpeed`, `replay`, e `live` para o agora da simulação |
+| `POST /api/v1/demo/faults/inject` · `/clear`                           | Aplica ou retira uma falha                                                                |
+| `GET /api/v1/incidents/{id}/report`                                    | Um incidente lido de volta a partir do registro                                           |
+| `POST /api/v1/demo/experiments/compare` · `/trial`                     | Uma intervenção comparada, uma falha experimentada                                        |
+| `GET /api/v1/session` · `POST /api/v1/demo/session/load`               | A linha do tempo como o que a reproduz                                                    |
+| `GET /api/v1/saved-sessions` · `POST /api/v1/demo/saved-sessions/save` | Sessões guardadas por nome, num servidor com banco de dados                               |
 
 [API HTTP e stream](API-HTTP-e-stream) tem todas as rotas.
 

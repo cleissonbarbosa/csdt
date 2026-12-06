@@ -34,9 +34,6 @@ const SETUP_HINT: Record<string, string> = {
   'cedar-agent': t(
     'Set AEGIS_CEDAR_AGENT_URL on the server (for example http://127.0.0.1:8180) and restart it.',
   ),
-  'rinha-backend': t(
-    'Set AEGIS_RINHA_URL on the server (for example http://127.0.0.1:9999) and restart it.',
-  ),
 };
 
 function ProviderCard({ provider }: { provider: IntegrationStatus }) {

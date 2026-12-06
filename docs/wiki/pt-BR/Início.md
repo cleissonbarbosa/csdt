@@ -44,7 +44,7 @@ um primeiro passeio.
 | Consultar um campo de um arquivo de topologia, cenário, gravação ou política                | [Arquivos do espaço de trabalho](Arquivos-do-espaço-de-trabalho) |
 | Trazer os serviços que uma conta AWS, Google Cloud ou Oracle Cloud lista                    | [Inventários de nuvem](Inventários-de-nuvem)                     |
 | Ver um incidente real no mesmo modelo                                                       | [Capturas de incidente](Capturas-de-incidente)                   |
-| Conectar uma instância local do cedar-agent ou do rinha-backend                             | [Integrações](Integrações)                                       |
+| Conectar uma instância local do cedar-agent                                                 | [Integrações](Integrações)                                       |
 
 ## Como é construído
 

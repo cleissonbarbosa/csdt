@@ -1,0 +1,17 @@
+{
+  "format": "aegis-session",
+  "version": 1,
+  "recording": {
+    "id": "session",
+    "name": "Session",
+    "description": "",
+    "topologyId": "front-desk",
+    "seed": 42,
+    "durationMs": 200,
+    "commands": []
+  },
+  "cursorMs": 0,
+  "view": {
+    "arrangement": "regions"
+  }
+}

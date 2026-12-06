@@ -19,7 +19,7 @@ import { Download, FileUp, FolderUp, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 import { actions } from '@/app/actions';
-import { HOST } from '@/app/host';
+import { HOST, KEPT } from '@/app/host';
 import { queryKeys } from '@/app/queryClient';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -43,6 +43,13 @@ const ORIGIN: Record<WorkspaceStatus['origin'], string> = {
   startup: t('The workspace this server was started with.'),
   imported: HOST.imported,
 };
+
+/** Where the files in use came from, and whether a restart keeps them. */
+function originOf(workspace: WorkspaceStatus): string {
+  return workspace.origin === 'imported' && workspace.kept
+    ? KEPT.importKept
+    : ORIGIN[workspace.origin];
+}
 
 const code = (children: ReactNode) => <span className="code">{children}</span>;
 
@@ -487,7 +494,7 @@ export function WorkspaceDialog() {
         {workspace ? (
           <div data-origin={workspace.origin}>
             <p className="mb-2 mt-1 text-xs leading-relaxed text-ink-dim">
-              {ORIGIN[workspace.origin]}
+              {originOf(workspace)}
               {workspace.origin !== 'bundled' && workspace.replaced.length > 0 && (
                 <>
                   {' '}
@@ -498,6 +505,12 @@ export function WorkspaceDialog() {
                 </>
               )}
             </p>
+            {workspace.restoreProblem && (
+              <div className="mb-2" data-testid="workspace-restore-problem">
+                {/* The reason is shown as the server or the engine wrote it. */}
+                <Problem>{KEPT.notRestored(workspace.restoreProblem)}</Problem>
+              </div>
+            )}
             <Contents workspace={workspace} />
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button
@@ -516,10 +529,28 @@ export function WorkspaceDialog() {
                   disabled={busy}
                   onClick={() => void reset()}
                   data-testid="workspace-reset"
+                  title={
+                    workspace.kept
+                      ? t('The files kept in the database are forgotten as well.')
+                      : undefined
+                  }
                 >
                   {t('Return to {started}', { started: HOST.started })}
                 </Button>
               )}
+              {workspace.origin !== 'imported' &&
+                workspace.restoreProblem &&
+                workspace.importEnabled && (
+                  <Button
+                    size="sm"
+                    icon={<RotateCcw size={12} aria-hidden />}
+                    disabled={busy}
+                    onClick={() => void reset()}
+                    data-testid="workspace-forget-kept"
+                  >
+                    {t('Forget the kept files')}
+                  </Button>
+                )}
             </div>
           </div>
         ) : (

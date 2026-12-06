@@ -2,6 +2,7 @@
   "workspace": {
     "origin": "imported",
     "importEnabled": true,
+    "kept": false,
     "formatVersion": 1,
     "replaced": [
       "topologies",

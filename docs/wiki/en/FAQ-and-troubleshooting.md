@@ -185,10 +185,18 @@ The static site also installs a service worker that keeps the site's own
 files, so it opens with no network. It keeps one cache, named after the
 build, which the next build replaces.
 
+On the static site, IndexedDB also keeps the engine's database: the last
+import and the sessions you saved by name. Return to what the page opened
+with, or delete a session, to drop them; clearing the site's data in the
+browser drops everything. Only one tab of the site keeps them at a time.
+
 Some things are deliberately not kept. An incident capture file is held in
-the page's memory and is gone on reload. Files imported on the static site
-stay in the tab and are gone on reload; on a server, an import lives in the
-server's memory until it restarts.
+the page's memory and is gone on reload. On a server, an import lives in the
+server's memory until it restarts, unless the operator gave the server a
+database (`AEGIS_DATABASE`). That database, when there is one, is on the
+server, not in your browser: it keeps the last import and the sessions
+saved by name, for everyone who reaches the server to see
+([Security model](Security-model#the-database)).
 
 ## Language
 

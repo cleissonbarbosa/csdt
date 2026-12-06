@@ -46,7 +46,7 @@ flowchart LR
   end
 
   Provider <-->|"/api/v1 · JSON, contrato v1.0"| API
-  Int -.opcional, só loopback.-> Local[(cedar-agent local<br/>stack rinha local)]
+  Int -.opcional, só loopback.-> Local[(cedar-agent local)]
 ```
 
 ## O servidor
@@ -174,7 +174,7 @@ servidor, compilada para `wasm32-unknown-unknown`. Ela serve o
 o mesmo motor Cedar. Não decide nada sobre a simulação nem sobre uma resposta;
 só leva texto através da fronteira. Fica de fora apenas o que precisa de um
 sistema operacional: o socket, a tarefa do agendador, o limite de taxa, o
-cliente HTTP e os dois adaptadores ao vivo.
+cliente HTTP e o adaptador ao vivo.
 
 Nessa compilação, `std::time::Instant::now()` compila e depois entra em pânico
 na aba, por isso o código compartilhado pega o tempo de `crate::clock::Instant`
@@ -214,10 +214,11 @@ e deixa o que precisa do sistema operacional atrás de
 | Uma requisição     | HTTP para `/api/v1`                         | Uma chamada de função no módulo, mesmo caminho e corpo      |
 | O stream           | WebSocket                                   | O que cada chamada devolve, entregue como eventos de socket |
 | Tempo              | Uma tarefa de 50 ms e o sistema operacional | O timer do worker; o relógio é um argumento                 |
-| Simulação          | Uma, compartilhada por quem estiver vendo   | Uma por aba, perdida ao recarregar                          |
+| Simulação          | Uma, compartilhada por quem estiver vendo   | Uma por aba, iniciada de novo ao recarregar                 |
 | Cedar              | Embutido, ou um `cedar-agent` conectado     | Embutido                                                    |
 | Tempo de avaliação | Medido                                      | Não medido, e mostrado como tal                             |
-| Espaço de trabalho | Diretório da inicialização, ou importação   | Importação, mantida na aba                                  |
+| Espaço de trabalho | Diretório da inicialização, ou importação   | Importação, guardada pelo banco de dados                    |
+| Banco de dados     | Opcional (`AEGIS_DATABASE`), um arquivo     | FerrousDB no módulo, a imagem dele guardada no IndexedDB    |
 
 ## O contrato
 

@@ -390,6 +390,35 @@ export default {
   'Session opened: its timeline was simulated again.':
     'Sessão aberta com a linha do tempo reconstruída pela simulação.',
 
+  // Sessions kept in the server's database.
+  'Session saved on this server as “{name}”.': 'Sessão salva neste servidor como “{name}”.',
+  'The session could not be saved on this server.':
+    'Não foi possível salvar a sessão neste servidor.',
+  'Name, such as the incident it reproduces': 'Nome, por exemplo o incidente que ela reproduz',
+  'Name of the session to save on this server': 'Nome da sessão a salvar neste servidor',
+  'Save on this server': 'Salvar neste servidor',
+  'Kept in this server’s database, where anyone who reaches the server can open it.':
+    'A sessão fica no banco de dados deste servidor, e qualquer pessoa com acesso ao servidor pode abri-la.',
+  'with its platform files': 'com os arquivos da plataforma',
+  'Saved on this server': 'Salvas neste servidor',
+  'Look at it': 'Ver',
+  'Delete “{name}”': 'Excluir “{name}”',
+  'Delete for good': 'Excluir definitivamente',
+  'Keep it': 'Manter',
+  'The saved session could not be read.': 'Não foi possível ler a sessão salva.',
+  'The saved session could not be deleted.': 'Não foi possível excluir a sessão salva.',
+  'Sessions are not kept: {problem}': 'As sessões não são guardadas: {problem}',
+
+  // The same, kept by the page in this browser (the static site).
+  'Session saved in this browser as “{name}”.': 'Sessão salva neste navegador como “{name}”.',
+  'The session could not be saved in this browser.':
+    'Não foi possível salvar a sessão neste navegador.',
+  'Name of the session to save in this browser': 'Nome da sessão a salvar neste navegador',
+  'Save in this browser': 'Salvar neste navegador',
+  'Kept in this browser, for this site and on this device only. Clearing the site’s data deletes it.':
+    'A sessão fica guardada neste navegador, só para este site e neste dispositivo. Limpar os dados do site a exclui.',
+  'Saved in this browser': 'Salvas neste navegador',
+
   // What a session holds, line by line, and why one cannot be read.
   '{at} starts {scenario}': '{at} inicia {scenario}',
   '{at} stops the running scenario': '{at} interrompe o cenário em execução',

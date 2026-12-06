@@ -30,8 +30,9 @@ requisita nada além dos próprios arquivos. O site é publicado manualmente,
 então pode estar atrás da `main`.
 
 Tudo funciona igual ali, exceto o modo conectado (as
-[Integrações](Integrações)), que precisa do servidor. Os arquivos que você
-importa ficam na aba e somem quando você a recarrega.
+[Integrações](Integrações)), que precisa do servidor. O seu navegador
+guarda os arquivos que você importa e as sessões que você salva por nome,
+para aquele site e naquele dispositivo.
 
 ### Com Docker
 
@@ -127,6 +128,16 @@ AEGIS_WORKSPACE=examples/corner-shop cargo run --release -p aegis-server
 - **Com Docker:** o `docker-compose.yml` tem uma linha
   `AEGIS_WORKSPACE: /workspace` e um volume somente leitura, ambos
   comentados. Descomente os dois e aponte o volume para a sua pasta.
+- **Entre reinícios:** um servidor com banco de dados guarda a última
+  importação e volta a usá-la quando reinicia, e guarda as sessões salvas
+  por nome. É um único arquivo, desligado por padrão; no
+  `docker-compose.yml`, a linha `AEGIS_DATABASE` e o volume dela estão
+  comentados. O [Modelo de segurança](Modelo-de-segurança#o-banco-de-dados)
+  diz o que ele guarda.
+
+```bash
+AEGIS_DATABASE=./aegis.ferrous cargo run --release -p aegis-server
+```
 
 [Sua própria plataforma](Sua-própria-plataforma) cobre as outras formas: um
 arquivo Compose, um inventário de nuvem ou uma plataforma desenhada no

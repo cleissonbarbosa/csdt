@@ -15,7 +15,7 @@ vocabulary). Docs and code comments are written in English; the wiki
 
 ## Toolchain
 
-- Rust stable, selected by `rust-toolchain.toml` (MSRV 1.85).
+- Rust stable, selected by `rust-toolchain.toml` (MSRV 1.89).
 - Node 24 (`.nvmrc`; `engines` requires ≥ 22.12) and pnpm 12.18.0
   (`packageManager`). An older default `node` fails in Vitest, so check
   `node -v` first.
@@ -43,6 +43,7 @@ cargo run -p aegis-server -- check-workspace <dir>    # validate one; try exampl
 cargo run -p aegis-server -- diff-workspace <base> <candidate>   # what Cedar decides differently; @bundled is the bundled set
 cargo run -p aegis-server -- compare-incident <base> <candidate> <scenario>   # one scenario on each side's platform, side by side
 AEGIS_WORKSPACE=<dir> cargo run -p aegis-server
+AEGIS_DATABASE=<file> cargo run -p aegis-server   # keeps the last import and sessions saved by name
 ```
 
 `pnpm dev` starts Vite plus a typecheck watch on the contracts; it does not
@@ -87,7 +88,7 @@ pnpm e2e:static       # Playwright against the static build, no server
 A single test:
 
 ```bash
-cargo test -p aegis-server --test simulation <name_substring>   # tests/{api,simulation,stream,integrations,workspace,import,inventory,diff,insight,platforms,mitigations,limits,faults}.rs
+cargo test -p aegis-server --test simulation <name_substring>   # tests/{api,simulation,stream,integrations,workspace,import,inventory,diff,insight,platforms,mitigations,limits,faults,store}.rs
 cargo test -p aegis-server --lib <module::or::name>             # unit tests inside src/
 pnpm --filter @aegis/web exec vitest run src/stores/ui.test.ts
 pnpm --filter @aegis/web exec vitest run -t "part of the test name"
@@ -178,9 +179,22 @@ domain`.
   file as a topology, and `workspace/inventory.rs` a cloud inventory, which
   it also surveys. `load` reads the directory (or bundle
   file) named by `AEGIS_WORKSPACE` once, before the server listens, and is
-  the only file I/O in the server. `from_files` does the same for files
-  already in memory and touches nothing; the import route calls it, so a file
-  is accepted or refused identically whichever way it came.
+  the only file I/O in the server besides `store`. `from_files` does the
+  same for files already in memory and touches nothing; the import route
+  calls it, so a file is accepted or refused identically whichever way it
+  came. `build_import` is that and the build, as Apply does it.
+- `store`: the database (`docs/SECURITY.md`, "Database"). It keeps the
+  files of the last import, which `build_state` opens on again, and
+  sessions saved by name. On the server it is optional, one FerrousDB file
+  named by `AEGIS_DATABASE`. FerrousDB builds for `wasm32` too, so the
+  engine in the browser runs the same `Store` in memory, opened from the
+  image the page kept (`Store::from_image`) and handing the image back
+  after a change (`Store::take_image`); `build_offline_state` opens the
+  last import from it as `build_state` does. `Storage` in `AppState` holds
+  the store, or nothing, or nothing and why (`problem`, reported by
+  `SavedSessions.problem`): the page could not open what it kept, has no
+  storage, the site is open in another tab, or the browser stopped keeping
+  the image (`Storage::lose`).
 - `application`: `Sources` is what everything is built from (the bundled
   fixtures, or those with parts replaced by a workspace). `Assets` is
   everything immutable, built from them once at start-up. `diff` compares two
@@ -334,6 +348,23 @@ Things that are easy to break:
   (`application/experiment.rs`) never touches the timeline in use: both runs
   are `Timeline::from_recording` on timelines of their own, from the
   service's seed.
+- **The database keeps inputs, never outcomes.** `store.rs` writes the
+  files of an import and `aegis-session` files, nothing the engine
+  produced, and what it reads back reaches the timeline only through
+  `workspace::build_import` and the loading of a session, held to every
+  check a file or a request is held to. An import is written before it is
+  applied (a failed write changes nothing) and forgotten by a reset; kept
+  files that no longer build are not applied, and the server says why
+  (`WorkspaceStatus.restoreProblem`) instead of refusing to start. Every
+  statement after the tables are laid out runs on a connection that may not
+  change them or touch more than one row (`limits()`), and the file's
+  layout number (`LAYOUT`) is checked when it is opened: a change to a
+  table is a new number, not an edit. Without `AEGIS_DATABASE` nothing is
+  written and the interface shows nothing of it; `tests/store.rs` holds
+  both. In the browser an image that cannot be opened (another layout, or
+  not FerrousDB's) is never replaced: the engine keeps nothing and says
+  why. Raising `ferrous_db` or `LAYOUT` leaves the images kept in visitors'
+  browsers unopened, so it is a decision, not an upgrade.
 - **What the server runs on can be replaced.** An import swaps `Loaded` and
   the timeline together inside `SimulationService::replace`, under the
   runtime lock. Nothing may hold on to `Assets` across a request: take
@@ -404,14 +435,28 @@ It decides nothing about the simulation or about a response.
   import section). No `wasm-bindgen`, no `unsafe` block: the page writes into
   a buffer the module owns and reads another.
 - Everything that crosses is lines of UTF-8: `METHOD path` and a JSON body
-  in; status, body and stream messages out. `ABI_VERSION` is checked by the
+  in; status, body and stream messages out. The one exception is the image
+  of the database, the bytes of a FerrousDB file: written in with
+  `aegis_image` before `aegis_boot`, handed out by `aegis_take_image` after
+  a change, bounded by `MAX_IMAGE_BYTES`. `ABI_VERSION` is checked by the
   page; change the boundary and change it in `src/lib.rs` and in
   `apps/web/src/engine/binding.ts` together.
+- The engine never reaches the browser's storage. The page's worker keeps
+  the image (`apps/web/src/engine/keeping.ts`): in IndexedDB, under a name
+  made of the site's path, written before the request that changed it is
+  answered, by one tab at a time (a Web Lock). A tab that cannot keep it
+  boots the engine with the reason (`KEEP_REFUSED`), and one whose write
+  the browser refused tells it (`aegis_lose_database`). Depending on the
+  `ferrous_wasm` crate instead would add its own exports, which take raw
+  pointers, to the module, and its API takes SQL text without parameters:
+  the store binds every value.
 - The router is called with `oneshot` and polled without a runtime. A
   handler that awaited something real would never finish; it is reported as
   an error, not waited on.
-- Wall-clock time is an argument of every call. `aegis_advance` is the
-  scheduler, called by the page's worker, and caps a step at one second.
+- Wall-clock time is an argument of every call, in milliseconds since
+  1970 (`performance.timeOrigin + performance.now()`), which also dates what
+  the database keeps. `aegis_advance` is the scheduler, called by the
+  page's worker, and caps a step at one second.
 - A client's `ping` and `resync` are answered by `api::protocol::answer`,
   the same function the WebSocket handler calls.
 
@@ -447,7 +492,8 @@ resolves to `providers/serverTransport.ts` (`fetch` and a WebSocket) or, with
 `--mode static`, to `engine/transport.ts`, which answers with a real
 `Response` and a socket-shaped object fed by the engine's worker
 (`engine/worker.ts` holds the module, `engine/binding.ts` knows its
-boundary, `engine/client.ts` matches answers to requests). Nothing above
+boundary, `engine/keeping.ts` keeps its database in IndexedDB,
+`engine/client.ts` matches answers to requests). Nothing above
 `providers/transport.ts` knows which one it has; copy that names the server
 goes through `app/host.ts`. The static build writes its Content-Security-
 Policy into the page (`vite.config.ts`), and no code may evaluate a string:
@@ -848,8 +894,10 @@ times more than the scene itself (`docs/PERFORMANCE.md`).
   `recording` or `live`. A topology from a workspace must be `synthetic`:
   its figures are computed, whatever platform it describes.
 - **Simulation only** (`docs/SECURITY.md`). `simulation` and `incidents`
-  perform no I/O; files are read by `workspace::load` alone, at start-up, and
-  the import route is handed file contents, never a path to open. No real
+  perform no I/O; files are read by `workspace::load` alone, at start-up, the
+  one file `AEGIS_DATABASE` names is read and written by `store` alone (in
+  the browser, the image the page hands over and keeps), and the import
+  route is handed file contents, never a path to open. No real
   attacks or scans; the server, the engine and the page hold no cloud SDK or
   cloud credential. The capture exporters and the cloud inventory collectors
   in `scripts/` are operator tools that read with the operator's own

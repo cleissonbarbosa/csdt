@@ -13,3 +13,6 @@ docs
 .env.*
 !.env.example
 *.md
+# A server database (AEGIS_DATABASE) never goes into an image
+*.ferrous
+*.ferrous.wal

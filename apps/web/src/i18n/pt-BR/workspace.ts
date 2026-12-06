@@ -10,6 +10,17 @@ export default {
   'From them: <c>{parts}</c>.': 'Esses arquivos fornecem <c>{parts}</c>.',
   'Save as one file': 'Salvar em um único arquivo',
   'Return to {started}': 'Voltar para {started}',
+  'Files imported through the interface. This server keeps them in its database and opens on them again when it restarts.':
+    'Os arquivos importados pela interface ficam no banco de dados deste servidor, que volta a usá-los quando é reiniciado.',
+  'The files kept from the last import were not opened again when the server started: {reason}':
+    'O servidor não voltou a usar os arquivos guardados da última importação ao ser iniciado: {reason}',
+  'Files imported into this page. This browser keeps them and opens on them again when the page is loaded.':
+    'Os arquivos importados nesta página ficam guardados neste navegador, que volta a usá-los quando a página é carregada.',
+  'The files kept from the last import were not opened again when this page was loaded: {reason}':
+    'Os arquivos guardados da última importação não foram usados de novo quando esta página foi carregada: {reason}',
+  'The files kept in the database are forgotten as well.':
+    'Os arquivos guardados no banco de dados também são descartados.',
+  'Forget the kept files': 'Descartar os arquivos guardados',
 
   // What a set of files amounts to.
   '{n} platform': '{n} plataforma',
@@ -198,8 +209,6 @@ export default {
   Target: 'Alvo',
   'Set AEGIS_CEDAR_AGENT_URL on the server (for example http://127.0.0.1:8180) and restart it.':
     'Defina AEGIS_CEDAR_AGENT_URL no servidor (por exemplo, http://127.0.0.1:8180) e reinicie-o.',
-  'Set AEGIS_RINHA_URL on the server (for example http://127.0.0.1:9999) and restart it.':
-    'Defina AEGIS_RINHA_URL no servidor (por exemplo, http://127.0.0.1:9999) e reinicie-o.',
   'Not configured on the server.': 'Não configurado no servidor.',
   Disconnect: 'Desconectar',
   'Working…': 'Conectando…',

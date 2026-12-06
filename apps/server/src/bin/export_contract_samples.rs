@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use aegis_server::api::{self, AppState};
@@ -18,6 +19,7 @@ use aegis_server::application::{Loaded, SimulationService, Sources};
 use aegis_server::build_state;
 use aegis_server::config::Config;
 use aegis_server::domain::WorkspaceOrigin;
+use aegis_server::store::{Storage, Store};
 use axum::body::Body;
 use axum::http::{header, Method, Request};
 use serde_json::{json, Value};
@@ -65,7 +67,10 @@ fn normalise(value: &mut Value) {
     match value {
         Value::Object(map) => {
             for (key, entry) in map.iter_mut() {
-                if matches!(key.as_str(), "evaluationMicros" | "uptimeSeconds") {
+                if matches!(
+                    key.as_str(),
+                    "evaluationMicros" | "uptimeSeconds" | "savedAtMs"
+                ) {
                     *entry = json!(0);
                 } else {
                     normalise(entry);
@@ -352,6 +357,40 @@ async fn export(dir: &Path) -> Result<usize, AnyError> {
             }
             .encode(),
         )?,
+    )?;
+
+    // Without a database the server keeps nothing, and says so; the engine
+    // built for the browser answers the same.
+    save("saved-sessions-off", get("/saved-sessions").await?)?;
+    // With one, a session saved by name, listed and read back. The engine in
+    // the browser has no database, so these come from a state of their own,
+    // as `scenarios-unavailable` does.
+    let kept = AppState {
+        storage: Arc::new(Storage::with(Store::in_memory()?)),
+        ..state.clone()
+    };
+    let exported = call(&kept, Method::GET, "/session", None).await?;
+    let file = json!({
+        "format": "aegis-session",
+        "version": 1,
+        "recording": exported["recording"],
+        "cursorMs": exported["cursorMs"],
+        "view": { "arrangement": "regions" },
+    });
+    call(
+        &kept,
+        Method::POST,
+        "/demo/saved-sessions/save",
+        Some(json!({ "name": "Front desk, at rest", "session": file })),
+    )
+    .await?;
+    save(
+        "saved-sessions",
+        call(&kept, Method::GET, "/saved-sessions", None).await?,
+    )?;
+    save(
+        "saved-session",
+        call(&kept, Method::GET, "/saved-sessions/1", None).await?,
     )?;
     Ok(written)
 }

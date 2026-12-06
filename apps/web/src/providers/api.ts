@@ -20,8 +20,11 @@ import {
   IntegrationStatusSchema,
   MetricsReportSchema,
   RecordingSummarySchema,
+  SavedSessionSchema,
+  SavedSessionsSchema,
   ScenariosResponseSchema,
   SessionExportSchema,
+  SessionFileSchema,
   TopologiesResponseSchema,
   TopologySchema,
   WorkspaceBundleSchema,
@@ -38,6 +41,7 @@ import {
   PlatformComparisonSchema,
   type FaultEffect,
   type Recording,
+  type SessionFile,
   type WorkspaceFile,
   type WorkspacePreview,
   TrialSchema,
@@ -185,6 +189,16 @@ export const api = {
       cursorMs === undefined ? { recording } : { recording, cursorMs },
       LONG_TIMEOUT_MS,
     ),
+  /** The sessions this server keeps by name, newest first; none without a database. */
+  savedSessions: () => request(SavedSessionsSchema, '/saved-sessions'),
+  /** One saved session's file, to be shown and opened as a file is. */
+  savedSession: (id: number) => request(SessionFileSchema, `/saved-sessions/${id}`),
+  /** Keeps a session file on the server under a name. Nothing is applied. */
+  saveSession: (name: string, session: SessionFile) =>
+    request(SavedSessionSchema, '/demo/saved-sessions/save', { name, session }, LONG_TIMEOUT_MS),
+  /** Deletes a saved session; answers with those left. */
+  deleteSavedSession: (id: number) =>
+    request(SavedSessionsSchema, '/demo/saved-sessions/delete', { id }),
   /** Runs a scenario twice from the same seed, once with one fault placed. */
   compareIntervention: (body: ExperimentRequest) =>
     request(ExperimentSchema, '/demo/experiments/compare', body, LONG_TIMEOUT_MS),

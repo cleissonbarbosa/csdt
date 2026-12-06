@@ -24,14 +24,13 @@ decisions and provider statuses) and is shown next to it in the interface.
   `cleissonbarbosa`, the repository is not private and its visibility is
   public. No private or organisation repository was listed, opened or
   cloned.
-- **No source is copied.** The adapters were written from scratch against
-  the interfaces described below.
+- **No source is copied.** The adapter was written from scratch against
+  the interface described below.
 
-| Repository                                                                                                                                              | What it exposes                                          | Decision                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
-| [`cedar-agent`](https://github.com/cleissonbarbosa/cedar-agent)                                                                                         | HTTP API: policy store, data store, `is_authorized`      | **Live adapter**, verified against a locally built agent |
-| [`rinha-backend-2026`](https://github.com/cleissonbarbosa/rinha-backend-2026) and [`-rust`](https://github.com/cleissonbarbosa/rinha-backend-2026-rust) | `GET /ready`, `POST /fraud-score` behind a load balancer | **Live adapter**, read-only readiness probe              |
-| [`ferrousDB`](https://github.com/cleissonbarbosa/ferrousDB)                                                                                             | Rust library, REPL and desktop GUI                       | **Not integrated**                                       |
+| Repository                                                      | What it exposes                                     | Decision                                                 |
+| --------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------- |
+| [`cedar-agent`](https://github.com/cleissonbarbosa/cedar-agent) | HTTP API: policy store, data store, `is_authorized` | **Live adapter**, verified against a locally built agent |
+| [`ferrousDB`](https://github.com/cleissonbarbosa/ferrousDB)     | Rust library, REPL and desktop GUI                  | **The database**, not an integration                     |
 
 Other public repositories of the account have no bearing on cloud security
 observability and were not considered further.
@@ -56,12 +55,10 @@ nothing.
 | `AEGIS_CEDAR_AGENT_URL`           | A local cedar-agent, for example `http://127.0.0.1:8180`                                       |
 | `AEGIS_CEDAR_AGENT_TOKEN`         | Optional: the token the agent was started with (`--authentication`); it stays on the server    |
 | `AEGIS_CEDAR_AGENT_SYNC`          | `true` also uploads AEGIS's policies and entities on connect, **replacing** the agent's stores |
-| `AEGIS_RINHA_URL`                 | A local rinha-backend stack, for example `http://127.0.0.1:9999`                               |
-| `AEGIS_RINHA_PROBE_SECONDS`       | Optional: seconds between readiness probes; 2 by default, at least 1, at most 3600             |
 | `AEGIS_INTEGRATION_ALLOWED_HOSTS` | Extra host names, separated by commas, allowed as targets (for example a Compose service name) |
 
 `docker-compose.yml` passes these variables through to the server
-container, all but `AEGIS_RINHA_PROBE_SECONDS`, and
+container, and
 [`.env.example`](https://github.com/cleissonbarbosa/csdt/blob/main/.env.example)
 describes each.
 
@@ -127,36 +124,22 @@ interface.
 > raised to 0.3.36 in a scratch copy (`cargo update -p time --precise
 0.3.36`); the repository itself was not modified.
 
-## rinha-backend-2026
+## ferrousDB, the database, not an integration
 
-`apps/server/src/integrations/rinha.rs` adapts a local stack of
-[rinha-backend-2026](https://github.com/cleissonbarbosa/rinha-backend-2026):
-a load balancer on port 9999 in front of two API instances, answering
-`GET /ready` and `POST /fraud-score`. The stack has no metrics, Prometheus or
-OpenTelemetry endpoint, and the repositories publish no benchmark results.
+[ferrousDB](https://github.com/cleissonbarbosa/ferrousDB) is an embedded SQL
+database, shipped as a library, a REPL and a desktop GUI. It has no network
+interface to adapt to, so it is not an integration: AEGIS links its library
+crate, `ferrous_db`, as its own database. On the server it is the file
+`AEGIS_DATABASE` names; on the static site it runs inside the engine's
+WebAssembly module, and the page keeps the image of its file in the
+browser's IndexedDB. It keeps the last import and sessions saved by name,
+never an outcome ([Security model](Security-model#the-database)).
 
-- **It only probes.** The adapter sends read-only `GET /ready` requests, at
-  most one a second, backing off exponentially while the stack is
-  unreachable. It never sends `POST /fraud-score` and never generates load.
-- **It reports only what it measured itself:** probes sent, probes that
-  succeeded and the round-trip time of the last 60 successful probes. It
-  reports no throughput, because none can be observed from outside.
-- **Its figures stay in the Integrations panel.** They are not merged into
-  the 3D model.
-- **How it was verified:** against an in-process double of the two
-  endpoints, including the assertion that nothing but `GET /ready` is ever
-  requested. It has not been run against a live stack, which needs a
-  multi-gigabyte reference dataset at build time.
-
-## ferrousDB, not integrated
-
-[ferrousDB](https://github.com/cleissonbarbosa/ferrousDB) is an educational
-storage engine (its README says not to use it in production), shipped as a
-library, a REPL and a desktop GUI. It has no network interface to adapt to,
-and linking it would pull a GUI toolkit into a headless server. Databases in
-the bundled platform are therefore plain synthetic services. A connection
-forced here would add an integration without adding anything a visitor
-could verify.
+FerrousDB's own browser binding, `ferrous_wasm`, is not used: it would add
+exported functions of its own, which take raw pointers, to the AEGIS
+module, and its API takes SQL text without parameters, where AEGIS binds
+every value. Databases in the bundled platform are still plain synthetic
+services.
 
 ## OpenTelemetry and cloud telemetry
 
@@ -193,11 +176,11 @@ returned, so a configured URL does not leak.
 
 The static site, with the engine compiled to WebAssembly in the tab, lists
 the built-in simulation as its only provider. The code that makes outbound
-requests is not compiled into the module, so neither live adapter exists
-there, and asking for a decision from `cedar-agent` is refused, as on a
+requests is not compiled into the module, so the cedar-agent adapter does
+not exist there, and asking for a decision from `cedar-agent` is refused, as on a
 server with none connected. The Integrations panel says so: "This page runs
-the simulation in the browser. The live adapters (a local cedar-agent, a
-load-test target) need the AEGIS server."
+the simulation in the browser. The live adapter, a local cedar-agent,
+needs the AEGIS server."
 
 An incident capture opens on the static site as it does on a server: the
 browser reads it, and it is not a provider.
@@ -209,8 +192,8 @@ browser reads it, and it is not a provider.
    `id`, `status`, `connect` and `disconnect`.
 2. Register it in `ProviderRegistry::new`.
 3. State in `status()` which repository and interface it was verified
-   against, and validate its target with `guard.rs`, as the other adapters
-   do.
+   against, and validate its target with `guard.rs`, as the cedar-agent
+   adapter does.
 
 The web client needs no change: the Integrations panel shows whatever the
 server lists at `GET /api/v1/providers`, and connects with
@@ -222,7 +205,7 @@ source copied.
 
 - [`docs/INTEGRATIONS.md`](https://github.com/cleissonbarbosa/csdt/blob/main/docs/INTEGRATIONS.md): the complete reference, with how each interface was verified
 - [`docs/DEMO.md`](https://github.com/cleissonbarbosa/csdt/blob/main/docs/DEMO.md): section 9, Connected Mode step by step
-- [`apps/server/src/integrations/`](https://github.com/cleissonbarbosa/csdt/tree/main/apps/server/src/integrations): `guard.rs`, `cedar_agent.rs`, `rinha.rs` and `mod.rs`
-- [`apps/server/tests/integrations.rs`](https://github.com/cleissonbarbosa/csdt/blob/main/apps/server/tests/integrations.rs): the doubles and the parity test
+- [`apps/server/src/integrations/`](https://github.com/cleissonbarbosa/csdt/tree/main/apps/server/src/integrations): `guard.rs`, `cedar_agent.rs` and `mod.rs`
+- [`apps/server/tests/integrations.rs`](https://github.com/cleissonbarbosa/csdt/blob/main/apps/server/tests/integrations.rs): the double and the parity test
 - [`.env.example`](https://github.com/cleissonbarbosa/csdt/blob/main/.env.example): the server's variables, with a comment on each
 - [Security model](Security-model#integrations): the same rules, among the others

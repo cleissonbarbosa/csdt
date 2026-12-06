@@ -20,6 +20,10 @@ apps/web/blob-report/
 # Page snapshots and screenshots a Playwright MCP session leaves behind
 .playwright-mcp/
 
+# A server's database (`AEGIS_DATABASE`) and its journal
+*.ferrous
+*.ferrous.wal
+
 # Environment — never commit real configuration
 .env
 .env.*

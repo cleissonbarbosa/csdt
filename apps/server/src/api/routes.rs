@@ -12,7 +12,7 @@ use crate::application::experiment::{Experiment, Trial};
 use crate::application::limits::{Headroom, WeakPoints};
 use crate::application::platforms::PlatformComparison;
 use crate::application::preview::WorkspacePreview;
-use crate::application::session::SessionExport;
+use crate::application::session::{SessionExport, SessionFile};
 use crate::application::{ControlAction, EvaluateEngine, EvaluateInput, Loaded, ResetScope};
 use crate::authorization::{
     CatalogAction, CatalogContextKey, CatalogPrincipal, CatalogResource, CatalogTenant,
@@ -20,14 +20,17 @@ use crate::authorization::{
 use crate::domain::{
     AccessMatrix, AuthorizationDecision, AuthorizationExplanation, AuthorizationRequest,
     AuthzError, DataSource, EngineInfo, EngineKind, Incident, IncidentReport, IntegrationStatus,
-    MetricsReport, PlaybackState, PolicyDecisionPoint, PolicyInfo, RecordingSummary, Scenario,
-    SecurityEvent, Severity, Topology, TopologySummary, WorkspaceCheck, WorkspaceOrigin,
+    MetricsReport, PlaybackState, PolicyDecisionPoint, PolicyInfo, RecordingSummary, SavedSession,
+    SavedSessions, Scenario, SecurityEvent, Severity, Topology, TopologySummary, WorkspaceCheck,
     WorkspaceProblem, WorkspaceStatus, SCHEMA_VERSION,
 };
 use crate::incidents::recordings::Recording;
 use crate::incidents::Effect;
+use crate::store::{self, StoreError, MAX_SAVED_SESSIONS};
 use crate::workspace::inventory::Survey;
-use crate::workspace::{bundle_of, from_files, sorting, surveys, Bundle, SortedFile, SourceFile};
+use crate::workspace::{
+    self, bundle_of, sorting, surveys, Bundle, SortedFile, SourceFile, FORMAT_VERSION,
+};
 
 use super::error::ApiError;
 use super::AppState;
@@ -536,7 +539,16 @@ pub async fn experiment_weak_points(
 // -- workspace --------------------------------------------------------------
 
 pub async fn workspace(State(state): State<AppState>) -> Json<WorkspaceStatus> {
-    Json(state.service.loaded().status(state.config.import_enabled))
+    Json(status_of(&state, &state.service.loaded()))
+}
+
+/// The status of files in use, with what only the API knows: whether an
+/// import is kept in a database, and what start-up could not open again.
+fn status_of(state: &AppState, loaded: &Loaded) -> WorkspaceStatus {
+    let mut status = loaded.status(state.config.import_enabled);
+    status.kept = state.storage.store().is_some();
+    status.restore_problem = state.storage.restore_problem();
+    status
 }
 
 /// The files in use as one bundle, to save, edit and import again.
@@ -613,22 +625,10 @@ async fn build_import(state: &AppState, files: Vec<SourceFile>) -> Result<Loaded
     let base = Arc::clone(&state.service.initial().sources);
     // Parsing policies and compiling topologies is CPU work; keep it off the
     // async workers.
-    off_the_workers(move || {
-        let read = from_files(files, base.as_ref().clone()).map_err(|error| WorkspaceProblem {
-            // A problem with the import as a whole is in no one file.
-            path: (error.path != std::path::Path::new("import"))
-                .then(|| error.path.display().to_string()),
-            message: error.message,
-        })?;
-        read.build(WorkspaceOrigin::Imported)
-            .map_err(|error| WorkspaceProblem {
-                path: None,
-                message: error.to_string(),
-            })
-    })
-    .await
-    .map_err(|()| ImportFailure::Api(internal("the files could not be checked")))?
-    .map_err(ImportFailure::Invalid)
+    off_the_workers(move || workspace::build_import(files, base.as_ref().clone()))
+        .await
+        .map_err(|()| ImportFailure::Api(internal("the files could not be checked")))?
+        .map_err(ImportFailure::Invalid)
 }
 
 /// A check, and beside it what each cloud inventory among the files holds
@@ -662,7 +662,10 @@ pub async fn workspace_check(
     let check = match build_import(&state, body.files).await {
         Ok(loaded) => WorkspaceCheck {
             valid: true,
-            workspace: Some(loaded.status(true)),
+            workspace: Some(WorkspaceStatus {
+                kept: state.storage.store().is_some(),
+                ..loaded.status(true)
+            }),
             problem: None,
         },
         Err(ImportFailure::Invalid(problem)) => WorkspaceCheck {
@@ -781,7 +784,9 @@ fn apply(state: &AppState, loaded: Loaded) -> Json<WorkspaceResponse> {
         loaded.assets.cedar.documents(),
         loaded.assets.cedar.entities_json().clone(),
     );
-    let workspace = loaded.status(state.config.import_enabled);
+    // Whatever start-up could not open again has been replaced.
+    state.storage.set_restore_problem(None);
+    let workspace = status_of(state, &loaded);
     let playback = state.service.replace(loaded);
     Json(WorkspaceResponse {
         workspace,
@@ -789,16 +794,46 @@ fn apply(state: &AppState, loaded: Loaded) -> Json<WorkspaceResponse> {
     })
 }
 
+/// Keeps the files of an import in the database, or forgets the one kept,
+/// before what is in use changes: when the database cannot do it, nothing
+/// changes. Without a database there is nothing to do.
+async fn keep(state: &AppState, files: Option<Vec<SourceFile>>) -> Result<(), ApiError> {
+    if state.storage.store().is_none() {
+        return Ok(());
+    }
+    let storage = Arc::clone(&state.storage);
+    off_the_workers(move || {
+        let Some(store) = storage.store() else {
+            return Ok(());
+        };
+        match files {
+            Some(files) => store.keep_import(&Bundle {
+                format_version: FORMAT_VERSION,
+                files,
+            }),
+            None => store.forget_import(),
+        }
+    })
+    .await
+    .map_err(|()| internal("the database could not be written"))?
+    .map_err(stored)
+}
+
 /// Replaces the topologies, scenarios and policies in use with the uploaded
-/// files. They are held in memory only: a restart returns to what the server
-/// was started with.
+/// files. Without a database they are held in memory only and a restart
+/// returns to what the server was started with; with one they are kept and
+/// opened again.
 pub async fn workspace_import(
     State(state): State<AppState>,
     body: Result<Json<ImportBody>, JsonRejection>,
 ) -> ApiResult<WorkspaceResponse> {
     import_allowed(&state)?;
     let Json(body) = body?;
+    let kept = state.storage.store().is_some().then(|| body.files.clone());
     let loaded = build_import(&state, body.files).await?;
+    if let Some(files) = kept {
+        keep(&state, Some(files)).await?;
+    }
     tracing::info!(
         replaced = ?loaded.replaced,
         topologies = loaded.assets.worlds.len(),
@@ -807,10 +842,156 @@ pub async fn workspace_import(
     Ok(apply(&state, loaded))
 }
 
-/// Returns to what the server was started with.
+/// Returns to what the server was started with, and forgets a kept import.
 pub async fn workspace_reset(State(state): State<AppState>) -> ApiResult<WorkspaceResponse> {
     import_allowed(&state)?;
+    keep(&state, None).await?;
     Ok(apply(&state, state.service.initial().clone()))
+}
+
+// -- saved sessions ---------------------------------------------------------
+
+/// What the database could not do, as the API says it.
+fn stored(error: StoreError) -> ApiError {
+    match error {
+        StoreError::Full(message) => {
+            ApiError::new(axum::http::StatusCode::CONFLICT, "storage_full", message)
+        }
+        error => {
+            tracing::error!(%error, "database");
+            ApiError::new(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "storage_failed",
+                error.to_string(),
+            )
+        }
+    }
+}
+
+fn storage_enabled(state: &AppState) -> Result<(), ApiError> {
+    if state.storage.store().is_some() {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        axum::http::StatusCode::FORBIDDEN,
+        "storage_disabled",
+        state.storage.problem().unwrap_or_else(|| {
+            "this server has no database to keep sessions in (AEGIS_DATABASE)".to_string()
+        }),
+    ))
+}
+
+fn saved_list(state: &AppState, sessions: Vec<SavedSession>) -> SavedSessions {
+    SavedSessions {
+        enabled: state.storage.store().is_some(),
+        problem: state.storage.problem(),
+        limit: MAX_SAVED_SESSIONS,
+        sessions,
+    }
+}
+
+async fn read_saved(state: &AppState) -> Result<SavedSessions, ApiError> {
+    if state.storage.store().is_none() {
+        return Ok(saved_list(state, Vec::new()));
+    }
+    let storage = Arc::clone(&state.storage);
+    let sessions =
+        off_the_workers(move || storage.store().map_or(Ok(Vec::new()), |s| s.sessions()))
+            .await
+            .map_err(|()| internal("the database could not be read"))?
+            .map_err(stored)?;
+    Ok(saved_list(state, sessions))
+}
+
+/// The sessions saved on this server, newest first. Without a database, an
+/// empty list that says so.
+pub async fn saved_sessions(State(state): State<AppState>) -> ApiResult<SavedSessions> {
+    read_saved(&state).await.map(Json)
+}
+
+/// One saved session's file, to open as a file is opened.
+pub async fn saved_session(
+    State(state): State<AppState>,
+    id: Result<Path<u64>, PathRejection>,
+) -> ApiResult<SessionFile> {
+    storage_enabled(&state)?;
+    let Path(id) = id.map_err(|_| ApiError::bad_request("invalid session id"))?;
+    let storage = Arc::clone(&state.storage);
+    off_the_workers(move || storage.store().map_or(Ok(None), |s| s.session(id)))
+        .await
+        .map_err(|()| internal("the database could not be read"))?
+        .map_err(stored)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("no session is saved with id {id}")))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveSessionBody {
+    name: String,
+    session: SessionFile,
+}
+
+/// Saves a session file under a name. It is checked as opening it would
+/// check it: the recording as a session, and the files it carries as an
+/// import, built and then dropped. Nothing is applied.
+pub async fn saved_session_save(
+    State(state): State<AppState>,
+    body: Result<Json<SaveSessionBody>, JsonRejection>,
+) -> ApiResult<SavedSession> {
+    storage_enabled(&state)?;
+    let Json(body) = body?;
+    let name = store::session_name(&body.name).map_err(ApiError::bad_request)?;
+    let session = body.session;
+    session.validate().map_err(|message| {
+        ApiError::new(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_session",
+            message,
+        )
+    })?;
+    if let Some(bundle) = &session.workspace {
+        // A platform that could not be imported could not be opened.
+        import_allowed(&state)?;
+        build_import(&state, bundle.files.clone()).await?;
+    }
+    let storage = Arc::clone(&state.storage);
+    let saved = off_the_workers(move || match storage.store() {
+        Some(store) => store.save_session(&name, &session),
+        None => Err(StoreError::Database("there is no database".to_string())),
+    })
+    .await
+    .map_err(|()| internal("the database could not be written"))?
+    .map_err(stored)?;
+    tracing::info!(id = saved.id, bytes = saved.bytes, "session saved");
+    Ok(Json(saved))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeleteSessionBody {
+    id: u64,
+}
+
+/// Deletes a saved session and answers with those left.
+pub async fn saved_session_delete(
+    State(state): State<AppState>,
+    body: Result<Json<DeleteSessionBody>, JsonRejection>,
+) -> ApiResult<SavedSessions> {
+    storage_enabled(&state)?;
+    let Json(DeleteSessionBody { id }) = body?;
+    let storage = Arc::clone(&state.storage);
+    let deleted =
+        off_the_workers(move || storage.store().map_or(Ok(false), |s| s.delete_session(id)))
+            .await
+            .map_err(|()| internal("the database could not be written"))?
+            .map_err(stored)?;
+    if !deleted {
+        return Err(ApiError::not_found(format!(
+            "no session is saved with id {id}"
+        )));
+    }
+    read_saved(&state).await.map(Json)
 }
 
 // -- authorization ----------------------------------------------------------

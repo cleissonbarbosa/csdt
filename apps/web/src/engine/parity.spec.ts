@@ -29,6 +29,20 @@ function sample(name: string): Json {
   return JSON.parse(readFileSync(`${SAMPLES}${name}.json`, 'utf8')) as Json;
 }
 
+/**
+ * A module of its own, started with a database as the page starts it: from
+ * `image`, or a new one.
+ */
+async function keepingEngine(image: Uint8Array = new Uint8Array(), seed = 42): Promise<Engine> {
+  if (!existsSync(MODULE)) {
+    throw new Error('src/engine/aegis.wasm is missing. Build it with `pnpm engine:build`.');
+  }
+  const { instance } = await WebAssembly.instantiate(readFileSync(MODULE), {});
+  const engine = Engine.from(instance.exports);
+  engine.boot(seed, 1_700_000_000_000, { kind: 'image', image });
+  return engine;
+}
+
 /** The fields the exporter zeroes because they depend on the wall clock. */
 function normalise(value: Json): Json {
   if (Array.isArray(value)) return value.map(normalise);
@@ -36,7 +50,9 @@ function normalise(value: Json): Json {
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [
       key,
-      key === 'evaluationMicros' || key === 'uptimeSeconds' ? 0 : normalise(entry),
+      key === 'evaluationMicros' || key === 'uptimeSeconds' || key === 'savedAtMs'
+        ? 0
+        : normalise(entry),
     ]),
   );
 }
@@ -424,6 +440,38 @@ describe('the engine built for the browser', () => {
     produced.set('workspace-export', get('/workspace/export'));
     produced.set('topology-mitigated', get('/topology'));
     produced.set('stream-timeline-workspace', message(imported.stream[0]!));
+    // Started with nothing to keep things in, the engine keeps nothing, and
+    // says so as a server without a database does.
+    produced.set('saved-sessions-off', get('/saved-sessions'));
+    // Started with the database the page keeps, it saves, lists and reads
+    // back as a server with one: the exporter does this on a state of its
+    // own, and so does this, on a second module.
+    const exported = get('/session') as { recording: Json; cursorMs: Json };
+    const kept = await keepingEngine();
+    const save = kept.request(
+      'POST',
+      '/api/v1/demo/saved-sessions/save',
+      JSON.stringify({
+        name: 'Front desk, at rest',
+        session: {
+          format: 'aegis-session',
+          version: 1,
+          recording: exported.recording,
+          cursorMs: exported.cursorMs,
+          view: { arrangement: 'regions' },
+        },
+      }),
+      clock,
+    );
+    expect(save.status, save.body).toBe(200);
+    for (const [name, path] of [
+      ['saved-sessions', '/api/v1/saved-sessions'],
+      ['saved-session', '/api/v1/saved-sessions/1'],
+    ] as const) {
+      const answer = kept.request('GET', path, undefined, clock);
+      expect(answer.status, answer.body).toBe(200);
+      produced.set(name, JSON.parse(answer.body) as Json);
+    }
   });
 
   it.each([
@@ -463,6 +511,9 @@ describe('the engine built for the browser', () => {
     'workspace-export',
     'topology-mitigated',
     'stream-timeline-workspace',
+    'saved-sessions-off',
+    'saved-sessions',
+    'saved-session',
   ])('answers %s exactly as the server does', (name) => {
     const actual = produced.get(name);
     expect(actual, `the sequence did not produce ${name}`).toBeDefined();
@@ -638,6 +689,11 @@ describe('every route, in the module', () => {
       ['POST', '/demo/topology/select', { topologyId: 'hyperscale-stress' }],
       ['POST', '/demo/scenarios/reset', { scope: 'simulation' }],
       ['POST', '/demo/workspace/reset', {}],
+      // No database in the browser: the list says so, the rest is refused.
+      ['GET', '/saved-sessions'],
+      ['GET', '/saved-sessions/1', undefined, 403],
+      ['POST', '/demo/saved-sessions/save', { name: 'here', session: {} }, 403],
+      ['POST', '/demo/saved-sessions/delete', { id: 1 }, 403],
     ];
     for (const [method, path, body, status = 200] of calls) {
       const answer = engine.request(
@@ -660,5 +716,95 @@ describe('every route, in the module', () => {
     );
     run(300);
     expect(engine.failure).toBeNull();
+  });
+});
+
+describe('the database, in the module', () => {
+  // FerrousDB runs in the module itself, on the image the page keeps. What
+  // it hands back opens again in a module of its own, as a reload does.
+  it('keeps sessions and the last import across a reload', async () => {
+    let clock = 1_700_000_000_000;
+    const first = await keepingEngine();
+    const ask = (engine: Engine, method: 'GET' | 'POST', path: string, body?: unknown) => {
+      clock += 10;
+      const answer = engine.request(
+        method,
+        `/api/v1${path}`,
+        body === undefined ? undefined : JSON.stringify(body),
+        clock,
+      );
+      return { status: answer.status, body: JSON.parse(answer.body) as Record<string, Json> };
+    };
+    expect(first.takeImage(clock), 'nothing changed yet').toBeNull();
+
+    const exported = ask(first, 'GET', '/session').body;
+    const saved = ask(first, 'POST', '/demo/saved-sessions/save', {
+      name: 'Before the import',
+      session: { format: 'aegis-session', version: 1, recording: exported.recording },
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.savedAtMs).toBe(clock);
+    const imported = ask(first, 'POST', '/demo/workspace/import', { files: tinyWorkspace() });
+    expect(imported.status).toBe(200);
+    const image = first.takeImage(clock);
+    expect(image).not.toBeNull();
+    expect(first.takeImage(clock), 'handed back once').toBeNull();
+    expect(first.failure).toBeNull();
+
+    const second = await keepingEngine(image!);
+    const workspace = ask(second, 'GET', '/workspace').body;
+    expect(workspace.origin).toBe('imported');
+    expect(workspace.kept).toBe(true);
+    const list = ask(second, 'GET', '/saved-sessions').body;
+    expect(list.enabled).toBe(true);
+    expect((list.sessions as { name: string }[]).map((session) => session.name)).toEqual([
+      'Before the import',
+    ]);
+    const opened = ask(second, 'GET', '/saved-sessions/1');
+    expect(opened.status).toBe(200);
+    expect(opened.body.recording).toEqual(exported.recording);
+    expect(ask(second, 'POST', '/demo/saved-sessions/delete', { id: 1 }).status).toBe(200);
+    expect(ask(second, 'POST', '/demo/workspace/reset', {}).status).toBe(200);
+    const emptied = second.takeImage(clock);
+    expect(second.failure).toBeNull();
+
+    const third = await keepingEngine(emptied!);
+    expect(ask(third, 'GET', '/workspace').body.origin).toBe('bundled');
+    expect(ask(third, 'GET', '/saved-sessions').body.sessions).toEqual([]);
+  });
+
+  it('says why when what the page kept cannot be opened, and keeps nothing', async () => {
+    const engine = await keepingEngine(new TextEncoder().encode('not a database'));
+    const list = JSON.parse(engine.request('GET', '/api/v1/saved-sessions', undefined, 1).body) as {
+      enabled: boolean;
+      problem?: string;
+    };
+    expect(list.enabled).toBe(false);
+    expect(list.problem).toMatch(/^the database kept in this browser cannot be opened/);
+    expect(engine.takeImage(2)).toBeNull();
+  });
+
+  it('says why when the page has nowhere to keep it, or stopped keeping it', async () => {
+    const { instance } = await WebAssembly.instantiate(readFileSync(MODULE), {});
+    const refused = Engine.from(instance.exports);
+    refused.boot(42, 1, { kind: 'refused', reason: 'open in another tab' });
+    const said = (engine: Engine) =>
+      (
+        JSON.parse(engine.request('GET', '/api/v1/saved-sessions', undefined, 2).body) as {
+          problem?: string;
+        }
+      ).problem;
+    expect(said(refused)).toBe('open in another tab');
+
+    const lost = await keepingEngine();
+    lost.loseDatabase('the browser refused the image', 3);
+    expect(said(lost)).toBe('the browser refused the image');
+    const save = lost.request(
+      'POST',
+      '/api/v1/demo/saved-sessions/save',
+      '{"name":"x","session":{}}',
+      4,
+    );
+    expect(save.status).toBe(403);
   });
 });

@@ -15,7 +15,7 @@ it is enforced.
 | Boundary                                     | How it is enforced                                                                                                                                                          |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **No real attacks**                          | Scenarios are declarative data that change numbers inside the engine. The `simulation` and `incidents` modules perform no I/O                                               |
-| **No network scanning**                      | No code scans a host or a port. The two live adapters send fixed HTTP requests to the single target configured for each, through `guard.rs`                                 |
+| **No network scanning**                      | No code scans a host or a port. The live adapter sends fixed HTTP requests to the single target configured for it, through `guard.rs`                                       |
 | **No infrastructure changes**                | The server, the engine and the page contain no cloud SDK and hold no cloud credential. The operator's scripts call read operations only and write no credential into a file |
 | **No outbound connections by default**       | Demo Mode makes none. An integration must be configured on the server _and_ switched on by the operator                                                                     |
 | **No remote targets**                        | Live adapters accept loopback targets only, unless a host is explicitly allow-listed                                                                                        |
@@ -38,8 +38,10 @@ figures are computed whatever platform it describes.
 
 AEGIS collects no telemetry about its users and stores nothing outside the
 browser's `localStorage` (display preferences, and your progress in the
-guide), which it sends nowhere. On the static site the service worker also
-keeps the build's own files in Cache Storage.
+guide), which it sends nowhere, unless an operator gives the server a
+database ([below](#the-database)). On the static site the service worker also
+keeps the build's own files in Cache Storage, and IndexedDB keeps the
+engine's database: the last import and the sessions saved by name.
 
 ### An incident capture stays in the tab
 
@@ -78,8 +80,9 @@ through the same code and the same checks.
   never a path to open: nothing derived from a request is opened, listed or
   written. The files are checked exactly as a directory is before anything
   is applied (`POST /demo/workspace/check` checks without applying), held in
-  memory and gone when the server restarts. `POST /demo/workspace/reset`
-  returns to what the server started with.
+  memory and gone when the server restarts, unless the server has a
+  [database](#the-database). `POST /demo/workspace/reset` returns to what
+  the server started with.
 - **An import replaces what everyone sees.** There is one simulation, so on
   a server that others share, switch importing off with `AEGIS_IMPORT=off`.
   The routes that take files (check, preview, diff, import and the
@@ -164,6 +167,25 @@ server, and the page loads it only when asked. The view
 (`?arrangement=regions&select=node:use-auth`), `?challenge=<id>` and
 `?capture=<id>` name things the page shows; `?capture=` can only name a
 capture bundled with the build.
+
+## The database
+
+`AEGIS_DATABASE` is unset by default, and then the server writes no file.
+Set, it names one file of
+[FerrousDB](https://github.com/cleissonbarbosa/FerrousDB), an embedded SQL
+database, which keeps the files of the last import (the server opens on them
+again when it restarts) and sessions saved by name from the session dialog.
+
+| What holds it                      | How                                                                                                                                                                                                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inputs, never outcomes             | Files and command lists only. What is read back reaches the timeline only through the code that builds an import and the code that loads a session; nothing is invented                                                                                                                  |
+| Kept files are checked again       | At start-up they are built exactly as an import is. Files that no longer build are not applied, and the import dialog says why and offers to forget them                                                                                                                                 |
+| Written before anything changes    | An import is written before it is applied; a failed write refuses the import and changes nothing. The reset forgets the kept files                                                                                                                                                       |
+| Bounded                            | At most 100 sessions and 64 MiB of them, a name of at most 120 characters, 8 MiB per request; a save past a bound is refused (409)                                                                                                                                                       |
+| Fixed statements                   | Three tables, laid out when the file is new; every later statement may not change them or touch more than one row. A file with another layout stops the server at start-up                                                                                                               |
+| One file, the server's             | Opened by `store.rs` alone, never named by a request, with its journal (`<file>.wal`) beside it. In the container, a volume on `/data`; the root filesystem stays read-only                                                                                                              |
+| Open to whoever reaches the API    | No authentication and no owner: anyone who reaches the server can list, open and delete saved sessions, and the dialog says so                                                                                                                                                           |
+| On the static site, in the browser | The same code, in the engine's module. The page keeps the image of the file in IndexedDB, under a name made of the site's path, one tab at a time; a second tab keeps nothing and says why. Any page of the same origin can read it (on GitHub Pages, every project site of the account) |
 
 ## The server
 
@@ -255,8 +277,10 @@ routes, so everything above about what a file can do holds there unchanged.
   its own files and nothing else, and a test fails if it requests more.
 - **The module cannot reach out.** It is built with no imports at all: no
   network, no clock, no storage, no DOM. This is checked on the built file.
-- **The live adapters do not exist in it**, and an import stays in the tab:
-  held in the page's memory and gone on reload.
+  The image of its database goes in and out as bytes, and the page keeps it.
+- **The live adapters do not exist in it**, and an import stays in the
+  browser: kept in its own database and opened again when the page is
+  loaded.
 - **The policy travels in the page.** A static host sets no headers for it,
   so the build writes the policy into the document. It adds
   `'wasm-unsafe-eval'`, which permits compiling a WebAssembly module and

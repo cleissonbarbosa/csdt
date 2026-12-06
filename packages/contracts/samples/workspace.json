@@ -1,6 +1,7 @@
 {
   "origin": "bundled",
   "importEnabled": true,
+  "kept": false,
   "formatVersion": 1,
   "replaced": [],
   "ignored": [],

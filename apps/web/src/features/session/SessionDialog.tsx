@@ -4,15 +4,19 @@
  * A session is what reproduces the experiment on screen: the seed and the
  * commands of the timeline, where the cursor is, how the model is being
  * looked at, and the platform's files when they are not the bundled ones.
- * It can be saved as a file or, when small enough, carried by a link.
- * Opening one replaces the timeline in use, so it is always shown first
- * and opened only when asked.
+ * It can be saved as a file or, when small enough, carried by a link; a
+ * server with a database (`AEGIS_DATABASE`), or the engine in the browser
+ * with the database the page keeps, also keeps it by name. Opening
+ * one replaces the timeline in use, so it is always shown first and opened
+ * only when asked.
  */
+import type { SavedSession } from '@aegis/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileUp, Link2 } from 'lucide-react';
+import { Download, FileUp, Link2, Save as SaveIcon, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { queryKeys } from '@/app/queryClient';
+import { KEPT } from '@/app/host';
+import { queryClient, queryKeys } from '@/app/queryClient';
 import {
   composeSession,
   currentView,
@@ -24,8 +28,9 @@ import {
   type Parsed,
   type SessionFile,
 } from '@/app/session';
-import { Button } from '@/components/ui/Button';
+import { Button, IconButton } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { utcMoment } from '@/features/capture/present';
 import { downloadJson } from '@/features/workspace/files';
 import { t } from '@/i18n';
 import { formatClock } from '@/lib/format';
@@ -124,7 +129,21 @@ function Contents({ session }: { session: SessionFile }) {
   );
 }
 
+/**
+ * The sessions a server with a database keeps by name. Asked again each time
+ * it is shown: another person connected may have saved or deleted one.
+ */
+function useSaved() {
+  return useQuery({
+    queryKey: queryKeys.savedSessions,
+    queryFn: api.savedSessions,
+    staleTime: 0,
+  });
+}
+
 function Save() {
+  const { data: kept } = useSaved();
+  const [name, setName] = useState('');
   const { data: exported, error } = useQuery({
     queryKey: ['session'],
     queryFn: api.session,
@@ -153,6 +172,22 @@ function Save() {
     setFailure(null);
     const session = await compose();
     if (session) downloadJson(session, 'aegis-session.json');
+    setBusy(false);
+  };
+  const keep = async () => {
+    setBusy(true);
+    setFailure(null);
+    const session = await compose();
+    if (session) {
+      try {
+        const saved = await api.saveSession(name, session);
+        setName('');
+        void queryClient.invalidateQueries({ queryKey: queryKeys.savedSessions });
+        useNotices.getState().push('info', KEPT.notice(saved.name));
+      } catch (cause) {
+        setFailure(cause instanceof ApiError ? cause.message : KEPT.failed);
+      }
+    }
     setBusy(false);
   };
   const copy = async () => {
@@ -238,6 +273,159 @@ function Save() {
           {t('Copy a link')}
         </Button>
       </div>
+      {kept?.enabled && (
+        <form
+          className="mt-3"
+          data-testid="session-keep"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void keep();
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={name}
+              maxLength={120}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={t('Name, such as the incident it reproduces')}
+              aria-label={KEPT.nameLabel}
+              data-testid="session-keep-name"
+              className="h-7 min-w-0 flex-1 rounded-control border border-line-strong bg-paper px-2 text-[11px] text-ink placeholder:text-ink-faint"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              icon={<SaveIcon size={12} aria-hidden />}
+              disabled={busy || !exported.reproducible || name.trim() === ''}
+              data-testid="session-keep-save"
+            >
+              {KEPT.save}
+            </Button>
+          </div>
+          <p className="caption mt-1">{KEPT.where}</p>
+        </form>
+      )}
+      {!kept?.enabled && kept?.problem && (
+        // Why nothing is kept here although this host keeps things: as the
+        // engine or the server wrote it.
+        <p className="caption mt-3" data-testid="session-keep-problem">
+          {t('Sessions are not kept: {problem}', { problem: kept.problem })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One saved session in a line: its name, platform, length and when it was saved. */
+function SavedLine({ session }: { session: SavedSession }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <p className="truncate text-ink" title={session.name}>
+        {session.name}
+      </p>
+      <p className="numeric truncate text-ink-faint">
+        <span className="code">{session.topologyId}</span>
+        {' · '}
+        {formatClock(session.durationMs)}
+        {' · '}
+        <time dateTime={new Date(session.savedAtMs).toISOString()}>
+          {t('{time} UTC', { time: utcMoment(session.savedAtMs) })}
+        </time>
+        {session.carriesPlatform && ` · ${t('with its platform files')}`}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * What is kept, to look at and then open as a file is opened. Nothing at
+ * all is shown without a database, or with nothing saved yet.
+ */
+function Saved({ onPick }: { onPick: (picked: Parsed) => void }) {
+  const { data: kept } = useSaved();
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (!kept?.enabled || kept.sessions.length === 0) return null;
+
+  const pick = async (id: number) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      onPick({ session: await api.savedSession(id) });
+    } catch (cause) {
+      setFailure(
+        cause instanceof ApiError ? cause.message : t('The saved session could not be read.'),
+      );
+    }
+    setBusy(false);
+  };
+  const remove = async (id: number) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      queryClient.setQueryData(queryKeys.savedSessions, await api.deleteSavedSession(id));
+      setConfirming(null);
+    } catch (cause) {
+      setFailure(
+        cause instanceof ApiError ? cause.message : t('The saved session could not be deleted.'),
+      );
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="mt-3" data-testid="session-saved">
+      <p className="text-[11px] text-ink-faint">{KEPT.saved}</p>
+      <ul className="mt-1 divide-y divide-line rounded-control border border-line">
+        {kept.sessions.map((session) => (
+          <li
+            key={session.id}
+            className="flex items-center gap-2 px-2.5 py-1.5 text-[11px]"
+            data-testid="session-saved-item"
+          >
+            <SavedLine session={session} />
+            {confirming === session.id ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => void remove(session.id)}
+                  data-testid="session-saved-delete-confirm"
+                >
+                  {t('Delete for good')}
+                </Button>
+                <Button size="sm" disabled={busy} onClick={() => setConfirming(null)}>
+                  {t('Keep it')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void pick(session.id)}
+                  data-testid="session-saved-pick"
+                >
+                  {t('Look at it')}
+                </Button>
+                <IconButton
+                  size="sm"
+                  label={t('Delete “{name}”', { name: session.name })}
+                  disabled={busy}
+                  onClick={() => setConfirming(session.id)}
+                  data-testid="session-saved-delete"
+                >
+                  <Trash2 size={12} aria-hidden />
+                </IconButton>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failure && <Problem>{failure}</Problem>}
     </div>
   );
 }
@@ -300,6 +488,12 @@ function Open({
           }}
         />
       </div>
+      <Saved
+        onPick={(chosen) => {
+          setFailure(null);
+          setPicked(chosen);
+        }}
+      />
       {picked && 'problem' in picked && <Problem>{picked.problem}</Problem>}
       {picked && 'session' in picked && (
         <div className="mt-3 rounded-control border border-line px-2.5 py-2">

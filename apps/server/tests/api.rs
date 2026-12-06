@@ -168,7 +168,7 @@ async fn providers_are_listed_with_honest_provenance_and_nothing_is_connected() 
     let state = state();
     let reply = get(&state, &path("/providers")).await;
     let providers = reply.body.as_array().unwrap();
-    assert_eq!(providers.len(), 3);
+    assert_eq!(providers.len(), 2);
     let by_id = |id: &str| providers.iter().find(|p| p["id"] == id).unwrap();
 
     let demo = by_id("demo-simulation");
@@ -176,17 +176,15 @@ async fn providers_are_listed_with_honest_provenance_and_nothing_is_connected() 
     assert_eq!(demo["dataSource"], "synthetic");
     assert_eq!(demo["repository"], Value::Null);
 
-    for id in ["cedar-agent", "rinha-backend"] {
-        let live = by_id(id);
-        assert_eq!(live["kind"], "live-adapter");
-        assert_eq!(live["state"], "not-configured", "{id} is opt-in");
-        assert_eq!(live["dataSource"], "live");
-        assert_eq!(live["endpoint"], Value::Null);
-        assert!(live["repository"]
-            .as_str()
-            .unwrap()
-            .starts_with("https://github.com/cleissonbarbosa/"));
-    }
+    let live = by_id("cedar-agent");
+    assert_eq!(live["kind"], "live-adapter");
+    assert_eq!(live["state"], "not-configured", "cedar-agent is opt-in");
+    assert_eq!(live["dataSource"], "live");
+    assert_eq!(live["endpoint"], Value::Null);
+    assert!(live["repository"]
+        .as_str()
+        .unwrap()
+        .starts_with("https://github.com/cleissonbarbosa/"));
     // Live adapters cannot be connected unless the server was configured.
     let refused = post(&state, &path("/providers/cedar-agent/connect"), json!({})).await;
     assert_eq!(refused.status, StatusCode::CONFLICT);
@@ -198,7 +196,7 @@ async fn providers_are_listed_with_honest_provenance_and_nothing_is_connected() 
 #[tokio::test]
 async fn retired_providers_cannot_be_connected_or_disconnected() {
     let state = state();
-    for id in ["network-scanner", "security-alerts"] {
+    for id in ["network-scanner", "security-alerts", "rinha-backend"] {
         for action in ["connect", "disconnect"] {
             let reply = post(
                 &state,

@@ -1,9 +1,9 @@
 //! Adapter tests.
 //!
-//! The live adapters are exercised against in-process doubles that implement
-//! exactly the interface verified in the public repositories, and (when
-//! `AEGIS_TEST_CEDAR_AGENT_BIN` points at a locally built binary) against the
-//! real `cedar-agent`.
+//! The cedar-agent adapter is exercised against an in-process double that
+//! implements exactly the interface verified in its public repository, and
+//! (when `AEGIS_TEST_CEDAR_AGENT_BIN` points at a locally built binary)
+//! against the real `cedar-agent`.
 #![allow(clippy::unwrap_used)]
 
 mod common;
@@ -19,8 +19,7 @@ use aegis_server::domain::{
     AuthorizationRequest, AuthzError, Decision, IntegrationState, PolicyDecisionPoint,
 };
 use aegis_server::integrations::{
-    http_client, CedarAgentConfig, CedarAgentProvider, ProviderError, RinhaConfig,
-    RinhaProbeProvider, TelemetryProvider,
+    http_client, CedarAgentConfig, CedarAgentProvider, ProviderError, TelemetryProvider,
 };
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -551,146 +550,4 @@ async fn real_cedar_agent_agrees_with_the_embedded_engine() {
         );
     }
     let _ = child.kill().await;
-}
-
-// ---------------------------------------------------------------------------
-// rinha-backend adapter
-// ---------------------------------------------------------------------------
-
-#[derive(Default)]
-struct RinhaDouble {
-    ready: Mutex<Option<Value>>,
-    probes: AtomicU64,
-    other_requests: AtomicU64,
-}
-
-async fn spawn_rinha(double: Arc<RinhaDouble>) -> String {
-    async fn ready(State(double): State<Arc<RinhaDouble>>) -> impl IntoResponse {
-        double.probes.fetch_add(1, Ordering::SeqCst);
-        match double.ready.lock().unwrap().clone() {
-            Some(body) => Json(body).into_response(),
-            None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        }
-    }
-    async fn anything_else(State(double): State<Arc<RinhaDouble>>) -> StatusCode {
-        double.other_requests.fetch_add(1, Ordering::SeqCst);
-        StatusCode::OK
-    }
-    let router = Router::new()
-        .route("/ready", get(ready))
-        .fallback(anything_else)
-        .with_state(double);
-    format!("http://{}", serve_router(router).await)
-}
-
-fn rinha(base_url: &str) -> RinhaProbeProvider {
-    RinhaProbeProvider::new(
-        Some(RinhaConfig {
-            base_url: base_url.to_string(),
-            probe_interval: Duration::from_secs(1),
-        }),
-        &[],
-        http_client().unwrap(),
-    )
-}
-
-#[tokio::test]
-async fn rinha_probe_reports_only_what_it_measures_and_never_sends_load() {
-    let unconfigured = RinhaProbeProvider::new(None, &[], http_client().unwrap());
-    assert_eq!(
-        unconfigured.connect().await,
-        Err(ProviderError::NotConfigured)
-    );
-
-    let double = Arc::new(RinhaDouble::default());
-    *double.ready.lock().unwrap() = Some(json!({ "ready": true }));
-    let base = spawn_rinha(Arc::clone(&double)).await;
-    let provider = rinha(&base);
-    assert!(
-        provider.status().await.metrics.is_empty(),
-        "no figures before measuring"
-    );
-
-    provider.connect().await.expect("ready instance connects");
-    let status = provider.status().await;
-    assert_eq!(status.state, IntegrationState::Connected);
-    assert_eq!(status.data_source, aegis_server::domain::DataSource::Live);
-    let probes = status
-        .metrics
-        .iter()
-        .find(|m| m.label == "Readiness probes")
-        .expect("probe count");
-    assert_eq!(probes.value, "1 of 1 succeeded");
-    assert!(status
-        .metrics
-        .iter()
-        .all(|m| !m.label.to_lowercase().contains("throughput")));
-
-    // The background probe respects the one-second floor.
-    tokio::time::sleep(Duration::from_millis(1300)).await;
-    let seen = double.probes.load(Ordering::SeqCst);
-    assert!((2..=3).contains(&seen), "{seen} probes in 1.3 s");
-    assert_eq!(
-        double.other_requests.load(Ordering::SeqCst),
-        0,
-        "only GET /ready is ever requested"
-    );
-
-    provider.disconnect().await.expect("disconnects");
-    tokio::time::sleep(Duration::from_millis(1200)).await;
-    assert_eq!(
-        double.probes.load(Ordering::SeqCst),
-        seen,
-        "probing stops on disconnect"
-    );
-    assert_eq!(provider.status().await.state, IntegrationState::Available);
-}
-
-#[tokio::test]
-async fn rinha_probe_surfaces_unready_and_unreachable_instances() {
-    let double = Arc::new(RinhaDouble::default());
-    let base = spawn_rinha(Arc::clone(&double)).await;
-
-    // 503 until the dataset is loaded.
-    let provider = rinha(&base);
-    assert!(matches!(
-        provider.connect().await,
-        Err(ProviderError::Protocol(_))
-    ));
-    assert_eq!(provider.status().await.state, IntegrationState::Error);
-
-    // `{"ready": false}` and unexpected bodies are not treated as ready.
-    for body in [
-        json!({ "ready": false }),
-        json!({ "status": "ok" }),
-        json!("ready"),
-    ] {
-        *double.ready.lock().unwrap() = Some(body.clone());
-        let provider = rinha(&base);
-        assert!(
-            matches!(provider.connect().await, Err(ProviderError::Protocol(_))),
-            "{body}"
-        );
-        provider.disconnect().await.unwrap();
-    }
-
-    // The instance comes up later: the background probe notices by itself.
-    *double.ready.lock().unwrap() = Some(json!({ "ready": true }));
-    let mut recovered = false;
-    for _ in 0..40 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        if provider.status().await.state == IntegrationState::Connected {
-            recovered = true;
-            break;
-        }
-    }
-    assert!(recovered, "reconnects without operator action");
-    provider.disconnect().await.unwrap();
-
-    let dead = rinha(&format!("http://127.0.0.1:{}", dead_port().await));
-    assert!(matches!(
-        dead.connect().await,
-        Err(ProviderError::Unreachable(_))
-    ));
-    dead.disconnect().await.unwrap();
 }

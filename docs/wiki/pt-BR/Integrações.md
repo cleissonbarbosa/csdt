@@ -24,14 +24,13 @@ status de provedores) e aparece ao lado dele na interface.
   `cleissonbarbosa`, o repositório não é privado e a visibilidade é
   pública. Nenhum repositório privado ou de organização foi listado, aberto
   ou clonado.
-- **Nenhum código é copiado.** Os adaptadores foram escritos do zero sobre
-  as interfaces descritas abaixo.
+- **Nenhum código é copiado.** O adaptador foi escrito do zero sobre a
+  interface descrita abaixo.
 
-| Repositório                                                                                                                                           | O que expõe                                                    | Decisão                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [`cedar-agent`](https://github.com/cleissonbarbosa/cedar-agent)                                                                                       | API HTTP: repositório de políticas, de dados e `is_authorized` | **Adaptador ao vivo**, verificado com um agente compilado localmente |
-| [`rinha-backend-2026`](https://github.com/cleissonbarbosa/rinha-backend-2026) e [`-rust`](https://github.com/cleissonbarbosa/rinha-backend-2026-rust) | `GET /ready` e `POST /fraud-score` atrás de um balanceador     | **Adaptador ao vivo**, sonda de prontidão só de leitura              |
-| [`ferrousDB`](https://github.com/cleissonbarbosa/ferrousDB)                                                                                           | Biblioteca Rust, REPL e interface gráfica de desktop           | **Não integrado**                                                    |
+| Repositório                                                     | O que expõe                                                    | Decisão                                                              |
+| --------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`cedar-agent`](https://github.com/cleissonbarbosa/cedar-agent) | API HTTP: repositório de políticas, de dados e `is_authorized` | **Adaptador ao vivo**, verificado com um agente compilado localmente |
+| [`ferrousDB`](https://github.com/cleissonbarbosa/ferrousDB)     | Biblioteca Rust, REPL e interface gráfica de desktop           | **O banco de dados**, não uma integração                             |
 
 Os outros repositórios públicos da conta não têm relação com observabilidade
 de segurança em nuvem e não foram considerados.
@@ -56,12 +55,10 @@ nada.
 | `AEGIS_CEDAR_AGENT_URL`           | Um cedar-agent local, por exemplo `http://127.0.0.1:8180`                                                      |
 | `AEGIS_CEDAR_AGENT_TOKEN`         | Opcional: o token com que o agente foi iniciado (`--authentication`); ele fica no servidor                     |
 | `AEGIS_CEDAR_AGENT_SYNC`          | `true` também envia as políticas e entidades do AEGIS ao conectar, **substituindo** as do agente               |
-| `AEGIS_RINHA_URL`                 | Um ambiente local do rinha-backend, por exemplo `http://127.0.0.1:9999`                                        |
-| `AEGIS_RINHA_PROBE_SECONDS`       | Opcional: segundos entre as sondas de prontidão; 2 por padrão, no mínimo 1, no máximo 3600                     |
 | `AEGIS_INTEGRATION_ALLOWED_HOSTS` | Nomes de host extras, separados por vírgulas, aceitos como alvo (por exemplo, o nome de um serviço do Compose) |
 
-O `docker-compose.yml` repassa essas variáveis ao contêiner do servidor,
-todas menos `AEGIS_RINHA_PROBE_SECONDS`, e o
+O `docker-compose.yml` repassa essas variáveis ao contêiner do servidor, e
+o
 [`.env.example`](https://github.com/cleissonbarbosa/csdt/blob/main/.env.example)
 descreve cada uma.
 
@@ -128,39 +125,23 @@ que implementa a mesma interface.
 > atualizado para 0.3.36 numa cópia descartável (`cargo update -p time
 --precise 0.3.36`); o repositório em si não foi modificado.
 
-## rinha-backend-2026
+## ferrousDB, o banco de dados, não uma integração
 
-`apps/server/src/integrations/rinha.rs` adapta um ambiente local do
-[rinha-backend-2026](https://github.com/cleissonbarbosa/rinha-backend-2026):
-um balanceador de carga na porta 9999 na frente de duas instâncias da API,
-que respondem a `GET /ready` e `POST /fraud-score`. O ambiente não tem
-endpoint de métricas, Prometheus ou OpenTelemetry, e os repositórios não
-publicam resultados de benchmark.
+O [ferrousDB](https://github.com/cleissonbarbosa/ferrousDB) é um banco de
+dados SQL embutido, distribuído como biblioteca, REPL e interface gráfica de
+desktop. Ele não tem interface de rede para adaptar, então não é uma
+integração: o AEGIS vincula a biblioteca dele, o crate `ferrous_db`, como
+seu próprio banco de dados. No servidor, ele é o arquivo que
+`AEGIS_DATABASE` indica; no site estático, roda dentro do módulo
+WebAssembly do motor, e a página guarda a imagem do arquivo no IndexedDB do
+navegador. Ele guarda a última importação e as sessões salvas por nome,
+nunca um resultado ([Modelo de segurança](Modelo-de-segurança#o-banco-de-dados)).
 
-- **Ele só sonda.** O adaptador envia requisições `GET /ready` só de
-  leitura, no máximo uma por segundo, espaçando-as exponencialmente
-  enquanto o ambiente está inacessível. Ele nunca envia `POST /fraud-score`
-  e nunca gera carga.
-- **Ele só informa o que ele mesmo mediu:** sondas enviadas, sondas bem
-  sucedidas e o tempo de ida e volta das últimas 60 sondas bem sucedidas.
-  Ele não informa vazão, porque nenhuma pode ser observada de fora.
-- **Os números ficam no painel de Integrações.** Eles não são incorporados
-  ao modelo 3D.
-- **Como foi verificado:** com um dublê dos dois endpoints, no mesmo
-  processo, incluindo a verificação de que nada além de `GET /ready` é
-  pedido. Ele não foi executado com um ambiente real, que precisa de um
-  conjunto de dados de referência de vários gigabytes para ser compilado.
-
-## ferrousDB, não integrado
-
-O [ferrousDB](https://github.com/cleissonbarbosa/ferrousDB) é um motor de
-armazenamento educacional (o README dele diz para não usá-lo em produção),
-distribuído como biblioteca, REPL e interface gráfica de desktop. Ele não
-tem interface de rede para adaptar, e vinculá-lo traria um kit de interface
-gráfica para dentro de um servidor sem tela. Por isso, os bancos de dados
-da plataforma incluída são serviços sintéticos comuns. Uma conexão forçada
-aqui acrescentaria uma integração sem acrescentar nada que um visitante
-pudesse verificar.
+A integração do FerrousDB com o navegador, o crate `ferrous_wasm`, não é
+usada: ela acrescentaria ao módulo do AEGIS funções exportadas próprias, que
+recebem ponteiros, e a API dela recebe SQL como texto sem parâmetros,
+enquanto o AEGIS passa cada valor como parâmetro. Os bancos de dados da
+plataforma incluída continuam sendo serviços sintéticos comuns.
 
 ## OpenTelemetry e telemetria de nuvem
 
@@ -197,11 +178,11 @@ registrados ou devolvidos, para que uma URL configurada não vaze.
 
 O site estático, com o motor compilado para WebAssembly na aba, lista a
 simulação embutida como seu único provedor. O código que faz requisições de
-saída não é compilado no módulo, então nenhum dos adaptadores ao vivo
+saída não é compilado no módulo, então o adaptador do cedar-agent não
 existe ali, e pedir uma decisão ao `cedar-agent` é recusado, como num
 servidor sem nenhum conectado. O painel de Integrações diz isso: "A
-simulação roda no navegador. As integrações com um cedar-agent local ou um
-alvo de teste de carga dependem do servidor do AEGIS."
+simulação roda no navegador. A integração com um cedar-agent local depende
+do servidor do AEGIS."
 
 Uma captura de incidente abre no site estático como abre num servidor: o
 navegador a lê, e ela não é um provedor.
@@ -213,8 +194,8 @@ navegador a lê, e ela não é um provedor.
    `id`, `status`, `connect` e `disconnect`.
 2. Registre-o em `ProviderRegistry::new`.
 3. Diga em `status()` com qual repositório e qual interface ele foi
-   verificado, e valide o alvo com `guard.rs`, como os outros adaptadores
-   fazem.
+   verificado, e valide o alvo com `guard.rs`, como o adaptador do
+   cedar-agent faz.
 
 O cliente web não precisa de mudança: o painel de Integrações mostra o que
 o servidor listar em `GET /api/v1/providers` e conecta com
@@ -228,7 +209,7 @@ Os documentos e arquivos abaixo estão em inglês.
 
 - [`docs/INTEGRATIONS.md`](https://github.com/cleissonbarbosa/csdt/blob/main/docs/INTEGRATIONS.md): a referência completa, com a forma como cada interface foi verificada
 - [`docs/DEMO.md`](https://github.com/cleissonbarbosa/csdt/blob/main/docs/DEMO.md): a seção 9, o modo conectado passo a passo
-- [`apps/server/src/integrations/`](https://github.com/cleissonbarbosa/csdt/tree/main/apps/server/src/integrations): `guard.rs`, `cedar_agent.rs`, `rinha.rs` e `mod.rs`
-- [`apps/server/tests/integrations.rs`](https://github.com/cleissonbarbosa/csdt/blob/main/apps/server/tests/integrations.rs): os dublês e o teste de paridade
+- [`apps/server/src/integrations/`](https://github.com/cleissonbarbosa/csdt/tree/main/apps/server/src/integrations): `guard.rs`, `cedar_agent.rs` e `mod.rs`
+- [`apps/server/tests/integrations.rs`](https://github.com/cleissonbarbosa/csdt/blob/main/apps/server/tests/integrations.rs): o dublê e o teste de paridade
 - [`.env.example`](https://github.com/cleissonbarbosa/csdt/blob/main/.env.example): as variáveis do servidor, comentadas
 - [Modelo de segurança](Modelo-de-segurança#integrações): as mesmas regras, entre as outras

@@ -151,7 +151,7 @@ test('Cedar decides in the tab, and a time nobody measured is not shown', async 
   await expect(form).toContainText('needs the AEGIS server');
 });
 
-test('a platform is imported into the tab, and a reload returns to the bundled one', async ({
+test('a platform is imported into the tab, kept by the browser, and forgotten by a return', async ({
   page,
 }) => {
   const errors = collectErrors(page);
@@ -179,19 +179,117 @@ test('a platform is imported into the tab, and a reload returns to the bundled o
 
   await fromMenu(page, 'workspace');
   await expect(dialog.getByTestId('workspace-in-use')).toContainText(
-    'Files imported into this page',
-  );
-  await expect(dialog.getByTestId('workspace-reset')).toHaveText(
-    'Return to what this page opened with',
+    'This browser keeps them and opens on them again when the page is loaded.',
   );
   await page.keyboard.press('Escape');
 
-  // The files lived in the tab: a reload starts from what ships with it.
+  // The files are kept in the browser's own database: a reload opens on
+  // them again, at rest.
+  await page.reload();
+  await expect(page.getByTestId('connection-health')).toHaveAttribute('data-state', 'open');
+  await expect(page.getByTestId('platform-status')).toContainText('6 services, all normal');
+  await expect(page.getByTestId('platform-status')).toHaveAttribute('data-incidents', '0');
+
+  // A return to what the page opened with forgets them, for the next load too.
+  await fromMenu(page, 'workspace');
+  await expect(dialog.getByTestId('workspace-reset')).toHaveText(
+    'Return to what this page opened with',
+  );
+  await dialog.getByTestId('workspace-reset').click();
+  await expect(page.getByTestId('platform-status')).toContainText('51 services, all normal');
   await page.reload();
   await expect(page.getByTestId('connection-health')).toHaveAttribute('data-state', 'open');
   await waitForScene(page, KINDS);
   await expect(page.getByTestId('platform-status')).toContainText('51 services, all normal');
   expect(errors).toEqual([]);
+});
+
+test('a session is saved in the browser, kept across a reload, opened and deleted', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  const requests = collectRequests(page);
+  await openStatic(page);
+  await waitForScene(page);
+  await page.getByTestId('explore-incident').click();
+  await page.getByTestId('scenario-start-ddos-surge').click();
+  await expect(page.getByTestId('platform-status')).toHaveAttribute('data-incidents', '1');
+
+  await fromMenu(page, 'session');
+  const dialog = page.getByRole('dialog', { name: 'Session' });
+  const keep = dialog.getByTestId('session-keep');
+  await expect(keep).toContainText('Kept in this browser, for this site and on this device only.');
+  await keep.getByTestId('session-keep-name').fill('Surge, kept here');
+  await keep.getByTestId('session-keep-save').click();
+  await expect(dialog.getByTestId('session-saved-item')).toHaveCount(1);
+  await expect(dialog.getByTestId('session-saved')).toContainText('Saved in this browser');
+  await expect(dialog.getByTestId('session-saved-item')).toContainText('Surge, kept here');
+  await page.keyboard.press('Escape');
+
+  // A reload starts a new engine, which opens the database the page kept.
+  await page.reload();
+  await expect(page.getByTestId('connection-health')).toHaveAttribute('data-state', 'open');
+  await expect(page.getByTestId('platform-status')).toHaveAttribute('data-incidents', '0');
+  await fromMenu(page, 'session');
+  const item = dialog.getByTestId('session-saved-item');
+  await expect(item).toContainText('Surge, kept here');
+  await item.getByTestId('session-saved-pick').click();
+  await dialog.getByTestId('session-open-confirm').click();
+  await expect(dialog).toHaveCount(0);
+  // The incident it held is running again, simulated anew.
+  await expect(page.getByTestId('platform-status')).toHaveAttribute('data-incidents', '1');
+  await expect(page.getByTestId('platform-status')).toContainText('DDoS Surge');
+
+  // Deleted, it is gone from the next load as well.
+  await fromMenu(page, 'session');
+  await dialog.getByTestId('session-saved-delete').click();
+  await dialog.getByTestId('session-saved-delete-confirm').click();
+  await expect(dialog.getByTestId('session-saved')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.getByTestId('connection-health')).toHaveAttribute('data-state', 'open');
+  await fromMenu(page, 'session');
+  await expect(dialog.getByTestId('session-keep')).toBeVisible();
+  await expect(dialog.getByTestId('session-saved')).toHaveCount(0);
+
+  expect(requests.filter((url) => new URL(url).pathname.includes('/api/'))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a second tab keeps nothing and says why, until the first is closed', async ({
+  page,
+  context,
+}) => {
+  await openStatic(page);
+  const second = await context.newPage();
+  await openStatic(second);
+
+  await fromMenu(second, 'session');
+  const dialog = second.getByRole('dialog', { name: 'Session' });
+  await expect(dialog.getByTestId('session-keep-problem')).toContainText(
+    'This site is open in another tab, which keeps the saved sessions and the last import.',
+  );
+  await expect(dialog.getByTestId('session-keep')).toHaveCount(0);
+
+  // The first tab still keeps them.
+  await fromMenu(page, 'session');
+  await expect(
+    page.getByRole('dialog', { name: 'Session' }).getByTestId('session-keep'),
+  ).toBeVisible();
+
+  // Once it is closed, the second keeps them when it is loaded again.
+  await page.close();
+  await expect
+    .poll(
+      async () => {
+        await second.reload();
+        await expect(second.getByTestId('connection-health')).toHaveAttribute('data-state', 'open');
+        await fromMenu(second, 'session');
+        return second.getByRole('dialog', { name: 'Session' }).getByTestId('session-keep').count();
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(1);
 });
 
 test('a cloud inventory is read and narrowed in the tab, with no server', async ({ page }) => {
@@ -227,7 +325,7 @@ test('the page lists the built-in simulation and explains how to use live adapte
   const dialog = page.getByRole('dialog', { name: 'Integrations' });
   await expect(dialog.getByRole('listitem')).toHaveCount(1);
   await expect(dialog.getByTestId('provider-demo-simulation')).toBeVisible();
-  await expect(dialog.getByTestId('integrations-note')).toContainText('need the AEGIS server');
+  await expect(dialog.getByTestId('integrations-note')).toContainText('needs the AEGIS server');
 });
 
 test('says so, and shows nothing, when the engine cannot be loaded', async ({ page }) => {

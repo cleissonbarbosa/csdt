@@ -18,10 +18,16 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p aegis-server --bin aegis-server \
  && cp target/release/aegis-server /aegis-server
 
+# An empty place for the optional database (AEGIS_DATABASE). The root
+# filesystem is read-only, so the database lives on a volume mounted here;
+# a named volume takes this directory's owner, the user the server runs as.
+RUN mkdir /data
+
 # ---- runtime ---------------------------------------------------------------
 # Distroless: no shell, no package manager, runs as an unprivileged user.
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /aegis-server /aegis-server
+COPY --from=build --chown=65532:65532 /data /data
 
 ENV AEGIS_BIND=0.0.0.0:8787 \
     AEGIS_LOG=info
